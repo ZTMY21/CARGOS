@@ -51,9 +51,9 @@ test('preparación, primer despacho y retorno actualizan copias sin duplicar fil
   const retry=await updateConditioningWorkbooks(sent.maestro,sent.historico,shipment);
   const result=new ExcelJS.Workbook();
   await result.xlsx.load(retry.historico);
-  assert.equal(result.worksheets[0].getCell('F2').value,'20/06/2025');
-  assert.equal(result.worksheets[0].getCell('K2').value,'08/11/2026');
-  assert.equal(result.worksheets[0].getCell('Q2').value,'ABC-123');
+  assert.equal(result.worksheets[0].getCell('F2').value,'08/11/2026');
+  assert.equal(result.worksheets[0].getCell('K2').value,null);
+  assert.equal(result.worksheets[0].getCell('Q2').value,null);
   assert.equal(result.worksheets[0].getCell('D3').value,newBox.codigo);
   assert.deepEqual(retry.historico,sent.historico);
 });

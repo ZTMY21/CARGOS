@@ -78,7 +78,7 @@ test('registra una caja confirmada, conserva la otra hoja y respeta columnas',as
   assert.equal(Buffer.compare(again.bytes,result.bytes),0);
 });
 
-test('reenvío registra un retorno independiente y conserva F',async()=>{
+test('reenvíos actualizan F en la misma fila, sin nuevas columnas, y conservan el formato',async()=>{
   const original=await sourceWorkbook();
   const data=[box('P2044084018','2026-11-05',{
     clasificacion:'POR SOLICITUD',celda:'0324-0325-0326',...movement('retorno-1')
@@ -90,27 +90,34 @@ test('reenvío registra un retorno independiente y conserva F',async()=>{
   assert.deepEqual(first.updatedEntries.map(x=>x.row),[2]);
   const before=new ExcelJS.Workbook(),after=new ExcelJS.Workbook();
   await before.xlsx.load(original);await after.xlsx.load(first.bytes);
-  assert.equal(after.getWorksheet('REGISTRO').getRow(2).getCell(6).value instanceof Date ||
-    typeof after.getWorksheet('REGISTRO').getRow(2).getCell(6).value==='number',true);
-  for(const col of [1,2,3,4,5,6,7,8,9]){
+  assert.equal(after.getWorksheet('REGISTRO').getCell('F2').value.toISOString().slice(0,10),'2026-11-05');
+  assert.deepEqual(after.getWorksheet('REGISTRO').getCell('F2').style,
+    before.getWorksheet('REGISTRO').getCell('F2').style);
+  for(const col of [1,2,3,4,5,7,8,9]){
     assert.deepEqual(after.getWorksheet('REGISTRO').getRow(2).getCell(col).value,
       before.getWorksheet('REGISTRO').getRow(2).getCell(col).value);
   }
   assert.equal(after.getWorksheet('REGISTRO').getRow(3).getCell(4).value,null);
   const zip=await JSZip.loadAsync(first.bytes);
   const sheetXml=await zip.file('xl/worksheets/sheet1.xml').async('string');
-  assert.match(sheetXml,/retorno-1/);
+  assert.doesNotMatch(sheetXml,/retorno-1/);
   const second=await mergeIronMountainHistory(first.bytes,[{...data[0],envio:'2026-11-06',...movement('retorno-2')}]);
   const workbook=new ExcelJS.Workbook();
   await workbook.xlsx.load(second.bytes);
   const sheet=workbook.getWorksheet('REGISTRO');
-  assert.equal(sheet.getCell('K2').value,'06/11/2026');
-  assert.equal(sheet.getCell('P2').value,'05/11/2026');
-  assert.equal(sheet.getCell('P3').value,'06/11/2026');
+  assert.equal(sheet.getCell('F2').value.toISOString().slice(0,10),'2026-11-06');
+  for(const column of 'JKLMNOPQRST'){
+    assert.equal(sheet.getCell(column+'1').value,null);
+    assert.equal(sheet.getCell(column+'2').value,null);
+    assert.equal(sheet.getCell(column+'3').value,null);
+  }
   const again=await mergeIronMountainHistory(first.bytes,data);
   assert.equal(again.changed,false);
   assert.equal(again.updated,0);
   assert.equal(Buffer.compare(again.bytes,first.bytes),0);
+  const older=await mergeIronMountainHistory(second.bytes,data);
+  assert.equal(older.changed,false);
+  assert.equal(Buffer.compare(older.bytes,second.bytes),0);
 });
 test('caja solicitada sin coincidencia de cargos queda para revisión y no modifica histórico',async()=>{
   const original=await sourceWorkbook();
@@ -141,6 +148,9 @@ test('caja nueva duplica ni correlativo ni fecha y reenvío se distingue por cla
   assert.equal(requested.updated,1);
   assert.equal(requested.added,0);
   assert.equal(requested.updatedEntries[0].row,3);
+  const sh=new ExcelJS.Workbook();
+  await sh.xlsx.load(requested.bytes);
+  assert.equal(sh.getWorksheet('REGISTRO').getCell('F3').value.toISOString().slice(0,10),'2026-11-06');
 });
 test('cargos con cero inicial y (A) coinciden sin modificar otros campos',async()=>{
   const wb=new ExcelJS.Workbook(),sheet=wb.addWorksheet('REGISTRO');

@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
-import {checkHeaders,displayExcelDate,writeWorksheetCells} from './workbook-cells.js';
+import {displayExcelDate,writeWorksheetCells} from './workbook-cells.js';
 
 export const IM_HISTORY_FILE_ID='1YKp7q-CPOHI6R7RwJ-ekgrpb5KEIloP9';
 export const IM_HISTORY_PARENT_ID='1ShNyHqhO-mD7bWmI-fkPSjR2K0Za4kyo';
@@ -102,21 +102,14 @@ function extractHistory(sheet){
     lastOccupied=r;
     const number=Number(row.getCell(1).value);
     if(Number.isFinite(number))maxNumber=Math.max(maxNumber,number);
-    let envio='';
-    try{envio=dateISO(row.getCell(6).value);}catch{/* Fecha antigua no verificada. */}
-    const entry={row:r,cargos:normalizedCargoSet(row.getCell(5).value),envio};
+    let envio='',envioInvalid=false;
+    try{envio=dateISO(row.getCell(6).value);}catch{envioInvalid=true;}
+    const entry={row:r,cargos:normalizedCargoSet(row.getCell(5).value),envio,envioInvalid};
     if(!byBox.has(key))byBox.set(key,[]);
     byBox.get(key).push(entry);
   }
   return {byBox,lastOccupied,maxNumber};
 }
-
-const movementHeaders={
-  J:'FECHA DE SOLICITUD',K:'ÚLTIMO RETORNO A IM',L:'ID DE MOVIMIENTO',M:'CÓDIGO DE CAJA',
-  N:'ID DE SOLICITUD',O:'FECHA DE SOLICITUD DEL MOVIMIENTO',P:'FECHA REAL DE RETORNO',
-  Q:'PLACA DEL RETORNO',R:'RESPONSABLE DE ENTREGA DEL RETORNO',
-  S:'RESPONSABLE DE RECEPCIÓN DEL RETORNO',T:'CARGOS DEL RETORNO'
-};
 
 const sheetPath='xl/worksheets/sheet1.xml';
 const shipmentRowPattern=row=>new RegExp('<row\\b[^>]*\\br="'+row+'"[^>]*>[\\s\\S]*?<\\/row>');
@@ -151,12 +144,7 @@ export async function mergeIronMountainHistory(historyBytes,masterRows){
   const sheet=workbook.getWorksheet('REGISTRO');
   const {byBox,lastOccupied,maxNumber}=extractHistory(sheet);
   const pending=[],updates=[],reviews=[],entries=[];
-  const processed=new Set(),movements=new Map();
-  let movementEnd=1;
-  for(let row=2;row<=sheet.rowCount;row++){
-    const id=valueText(sheet.getCell('L'+row).value);
-    if(id){movements.set(id,row);movementEnd=row;}
-  }
+  const processed=new Set(),updatesByRow=new Map();
   let alreadyRegistered=0;
   const sent=masterRows.filter(row=>row.envio);
   for(const item of sent){
@@ -184,19 +172,19 @@ export async function mergeIronMountainHistory(historyBytes,masterRows){
         else reviews.push({caja:item.caja,motivo:'RETORNO_SIN_SOLICITUD_VERIFICADA'});
         continue;
       }
-      const prior=movements.get(item.movementId);
-      if(prior){
-        if(valueText(sheet.getCell('M'+prior).value)!==item.caja ||
-           valueText(sheet.getCell('N'+prior).value)!==(item.requestId||'') ||
-           dateISO(sheet.getCell('P'+prior).value)!==newDate ||
-           dateISO(sheet.getCell('O'+prior).value)!==dateISO(item.requestDate) ||
-           valueText(sheet.getCell('Q'+prior).value)!==(item.placa||'') ||
-           valueText(sheet.getCell('R'+prior).value)!==(item.entrega||'') ||
-           valueText(sheet.getCell('S'+prior).value)!==(item.recibe||''))
-          throw Error('IM_HISTORY_RETURN_CONFLICT');
+      if(item.requestDate)dateISO(item.requestDate);
+      const original=exact[0];
+      if(original.envioInvalid){
+        reviews.push({caja:item.caja,motivo:'FECHA_HISTORICA_NO_VERIFICADA'});
+        continue;
+      }
+      // La fecha de la misma fila es la fuente de idempotencia; los IDs siguen en
+      // los movimientos operativos. Un envío antiguo nunca retrasa la fecha.
+      const prior=updatesByRow.get(original.row);
+      if(newDate<=(prior?.envio||original.envio)){
         alreadyRegistered++;continue;
       }
-      updates.push({...item,row:exact[0].row,envio:newDate,previous:exact[0].envio,cargos});
+      updatesByRow.set(original.row,{...item,row:original.row,envio:newDate,cargos});
       continue;
     }
     if(newBox){
@@ -212,6 +200,7 @@ export async function mergeIronMountainHistory(historyBytes,masterRows){
     }
     reviews.push({caja:item.caja,motivo:'CLASIFICACION_PENDIENTE_DE_REVISION'});
   }
+  updates.push(...updatesByRow.values());
   if(pending.length+updates.length>500)throw Error('IM_HISTORY_TOO_MANY_WRITES');
   if(lastOccupied+pending.length>50000)throw Error('IM_HISTORY_CAPACITY_EXCEEDED');
   if(!pending.length&&!updates.length)return {
@@ -225,7 +214,6 @@ export async function mergeIronMountainHistory(historyBytes,masterRows){
   if(!file)throw Error('IM_HISTORY_WORKSHEET_MISSING');
   let xml=await file.async('string');
   const format=pending.length?shipmentFormat(sheet,xml,lastOccupied+1):null;
-  if(updates.length)checkHeaders(sheet,movementHeaders);
   for(const [i,item] of pending.entries()){
     const row=lastOccupied+i+1;
     if(Array.from({length:9},(_,j)=>sheet.getRow(row).getCell(j+1).value)
@@ -239,21 +227,11 @@ export async function mergeIronMountainHistory(historyBytes,masterRows){
     entries.push({row,caja:item.caja,fecha_envio:dateISO(item.envio)});
   }
   if(updates.length){
-    xml=writeWorksheetCells(xml,1,movementHeaders);
-    const latest=new Map();
     for(const item of updates){
-      item.logRow=++movementEnd;
-      xml=writeWorksheetCells(xml,item.logRow,{
-        L:item.movementId,M:item.caja,N:item.requestId||'',O:displayExcelDate(dateISO(item.requestDate)),
-        P:displayExcelDate(item.envio),Q:item.placa||'',R:item.entrega||'',S:item.recibe||'',T:item.celda
+      const cell=sheet.getCell('F'+item.row);
+      xml=writeWorksheetCells(xml,item.row,{
+        F:showsFullDate(cell)?serial(item.envio):displayExcelDate(item.envio)
       });
-      const previous=latest.get(item.row)||dateISO(sheet.getCell('K'+item.row).value);
-      if(item.envio>=previous){
-        latest.set(item.row,item.envio);
-        const dates={K:displayExcelDate(item.envio)};
-        if(item.requestDate)dates.J=displayExcelDate(dateISO(item.requestDate));
-        xml=writeWorksheetCells(xml,item.row,dates);
-      }
     }
   }
   zip.file(sheetPath,xml);
@@ -272,10 +250,12 @@ export async function mergeIronMountainHistory(historyBytes,masterRows){
   }
   for(const entry of updates){
     const before=sheet.getRow(entry.row),after=sh.getRow(entry.row);
-    if(valueText(sh.getCell('L'+entry.logRow).value)!==entry.movementId ||
-       dateISO(sh.getCell('P'+entry.logRow).value)!==entry.envio)
+    if(dateISO(after.getCell(6).value)!==entry.envio ||
+       boxKey(after.getCell(4).value)!==boxKey(entry.caja) ||
+       normalizedCargoSet(after.getCell(5).value)!==entry.cargos ||
+       JSON.stringify(after.getCell(6).style)!==JSON.stringify(before.getCell(6).style))
       throw Error('IM_HISTORY_RESHIP_READBACK_FAILED');
-    for(const col of [1,2,3,4,5,6,7,8,9]){
+    for(const col of [1,2,3,4,5,7,8,9]){
       if(valueText(after.getCell(col).value)!==valueText(before.getCell(col).value))
         throw Error('IM_HISTORY_RESHIP_UNEXPECTED_CHANGE');
     }
