@@ -19,7 +19,10 @@ export async function linkPickupEvidence(bytes,items,{historical=false,url,visit
   const newLinks=[],expected=[];
   for(const item of items){
     const requested=item.origen==='solicitada'&&(historical||!item.master_prepared);
-    const lookup=requested?(historical?'L':'K'):'D';
+    // El histórico no tiene columna de movimientos ni un enlace libre para cada
+    // reenvío. Su sustento permanece en la visita operativa y en el Maestro.
+    if(historical&&requested)continue;
+    const lookup=requested?'K':'D';
     const column=requested?'M':'D';
     const value=requested?item.id:item.codigo;
     const matches=sheet.getColumn(lookup).values.flatMap((entry,index)=>text(entry)===value?[index]:[]);

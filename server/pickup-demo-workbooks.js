@@ -54,7 +54,7 @@ export async function writeDemoPickupWorkbooks(visits){
     if(item.origen==='solicitada'&&(!proof.worksheets[0].getColumn('K').values.some((value,index)=>value===item.id&&
       proof.worksheets[0].getCell('M'+index).text===item.codigo&&proof.worksheets[0].getCell('R'+index).value===date)||
       !historyProof.worksheets[0].getColumn('D').values.some((value,index)=>value===item.codigo&&
-      historyProof.worksheets[0].getCell('K'+index).value===date)))throw Error('No concilia la devolución.');
+      historyProof.worksheets[0].getCell('F'+index).value===date)))throw Error('No concilia la devolución.');
   }
   return {verified:[...ids],count:shipments.length,files:[
     {name:'Maestro_IM_PRUEBA.xlsx',base64:base.maestro.toString('base64')},
