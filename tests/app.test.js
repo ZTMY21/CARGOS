@@ -25,7 +25,7 @@ const flush=()=>new Promise(resolve=>setTimeout(resolve,20));
 const reqRow={id:randomUUID(),numero:'REQ-00001',tipo:'Cajas nuevas para acondicionar',fecha_solicitud:'2026-10-01',cantidad_cajas:2,numeros_cargo:'',fecha_recepcion:'2026-10-02',fecha_devolucion:null,usuario:'Juan',updated_at:'2026-10-13T00:00:00.123456Z'};
 const docRow={id:randomUUID(),kardex:'SA-00001',fecha_registro:'2026-10-13',tipo_doc:'Facturas-Guia',periodo:'2026-01-01',ubicacion:'Santa Anita',folios:30,cargos:['C001'],caja_asignada:reqRow.id,f_envio:null,sustento:'',sustento_imagen:'',usuario:'Juan',facturas:'F-001',obs:'',updated_at:'2026-10-13T00:00:00.123456Z'};
 
-async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recovery=false,adminLink='',loginError=null,isolatedPreview=false,receptionPreview=false,annualReference=null,loanMatches={},requestAction=null,enableSearch=false,username='',previousMapping={},initialDocs=[docRow],initialReqs=[reqRow],initialTracking=null,conditioningView=null,archiveCounts={},driveFolios={},now=Date.now(),snapshotFailures=0,accessFailures=0,sessionFailures=0}={}) {
+async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recovery=false,adminLink='',loginError=null,isolatedPreview=false,receptionPreview=false,annualReference=null,loanMatches={},requestAction=null,enableSearch=false,username='',initialDocs=[docRow],initialReqs=[reqRow],initialTracking=null,conditioningView=null,archiveCounts={},driveFolios={},now=Date.now(),snapshotFailures=0,accessFailures=0,sessionFailures=0}={}) {
   const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
   const source=(await readFile(new URL('../src/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   const dom=new JSDOM(html,{url:'https://kardex.example.test'+adminLink+(recovery?'#type=recovery':''),runScripts:'outside-only'});
@@ -39,7 +39,7 @@ async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recov
   state.syncRow={enabled:true,status:'Revisión completada: 276 cargos ya registrados. 1480 filas pendientes.',
     last_checked_at:'2026-10-17T03:09:17Z',
     last_result:{groups:276,pending_rows:1480,conflictos:0,cargos_nuevos:0,cargos_actualizados:0}};
-  state.authCalls=[];state.signOuts=0;state.authOptions=null;state.exportCalls=[];state.searchCalls=[];state.previousCalls=[];state.now=now;
+  state.authCalls=[];state.signOuts=0;state.authOptions=null;state.exportCalls=[];state.searchCalls=[];state.previousCalls=0;state.now=now;
   dom.window.URL.createObjectURL=()=> 'blob:test';dom.window.URL.revokeObjectURL=()=>{};
   dom.window.HTMLAnchorElement.prototype.click=function(){state.downloadName=this.download;};
   const client={
@@ -75,10 +75,7 @@ async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recov
     async preparedImDetails(){state.preparedImCalls=(state.preparedImCalls||0)+1;return structuredClone(state.preparedImRows||[]);}
     async requestedIMDetails(){state.requestedImCalls=(state.requestedImCalls||0)+1;return structuredClone(state.requestedImRows||[]);}
     async shippedIMBoxesMonthly(){state.shippedImCalls=(state.shippedImCalls||0)+1;return structuredClone(state.shippedIMRows||[]);}
-    async previousCargos(ids){
-      state.previousCalls.push([...ids]);
-      return Object.fromEntries(ids.map(id=>[id,structuredClone(previousMapping[id]||[])]));
-    }
+    async previousCargos(){state.previousCalls++;return {};}
     async requestAdminAccess(){state.adminApplications=(state.adminApplications||0)+1;return {estado:'pendiente'};}
     async pendingAdminRequests(){if(state.adminRequestsError)throw new Error('Sin conexión');return state.adminPendingRequests||[];}
     async reviewAdminRequest(id,approved){(state.adminDecisions??=[]).push({id,approved});state.adminPendingRequests=(state.adminPendingRequests||[]).filter(req=>req.id!==id);return {estado:approved?'aprobado':'rechazado'};}
@@ -174,18 +171,6 @@ test('un fallo transitorio al restaurar la sesión no muestra el formulario de l
   assert.equal(a.node('appShell').hidden,false);
   assert.equal(a.node('authOverlay').hidden,true);
   assert.equal(a.state.signOuts,0);
- }finally{a.close();}
-});
-
-test('la conciliación sin cambios reutiliza la consulta de cargos anteriores',async()=>{
- const a=await app();
- try {
-  await flush();
-  const calls=a.state.previousCalls.length;
-  assert.ok(calls>0);
-  a.state.status('SUBSCRIBED');
-  await new Promise(resolve=>setTimeout(resolve,400));
-  assert.equal(a.state.previousCalls.length,calls);
  }finally{a.close();}
 });
 
@@ -686,56 +671,31 @@ test('registro de invitado se abre aparte, valida datos y envía enlace',async()
 });
 
 
-test('Cargo anterior sustituye antigüedad y muestra coincidencias exactas en rojo a administrador e invitado',async()=>{
+test('Existencias busca facturas para administrador e invitado sin consultar cargos anteriores',async()=>{
   for(const isAdmin of [true,false]){
-    const a=await app({isAdmin,previousMapping:{[docRow.id]:[
-      {cargo:'0254',anio:2024,coincidencias:1},
-      {cargo:'933',anio:2026,coincidencias:2}
-    ]}});
+    const a=await app({isAdmin,enableSearch:true});
     try{
+      const header=a.node('docsTable').tHead.rows[0];
+      const body=a.node('tbody');
+      assert.doesNotMatch(header.textContent,/Cargo anterior|Antigüedad/);
+      assert.equal(body.rows[0].cells.length,header.cells.length);
+
+      a.node('filtroFactura').value='exacta';
+      a.node('buscar').value='F-001';
+      a.node('btnBuscar').click();
       await flush();
-      assert.match(a.dom.window.document.querySelector('#docsTable thead').textContent,/Cargo anterior/);
-      assert.doesNotMatch(a.dom.window.document.querySelector('#docsTable thead').textContent,/Antigüedad/);
-      const previous=a.dom.window.document.querySelector('[data-previous-cargo-id]');
-      assert.ok(previous);
-      assert.deepEqual([...previous.querySelectorAll('.previous-cargo-id')].map(el=>el.textContent),['0254 (2024)','933 (2026)']);
-      assert.equal(previous.querySelectorAll('.previous-cargo-id').length,2);
-      assert.ok(a.state.previousCalls.some(ids=>ids.includes(docRow.id)));
+      assert.equal(a.state.searchCalls.at(-1).invoiceExact,true);
+      assert.match(body.querySelector('.invoice-results').textContent,/F-001/);
+      assert.ok(body.querySelector('[data-export-cargo]'));
+      assert.equal(body.rows[0].cells.length,header.cells.length);
+
+      a.node('buscar').value='F-999';
+      a.node('btnBuscar').click();
+      await flush();
+      assert.equal(body.querySelector('.empty').colSpan,header.cells.length);
+      assert.equal(a.state.previousCalls,0);
     }finally{a.close();}
   }
-});
-test('Cargo anterior muestra raya cuando no hay coincidencias, escapando datos no confiables',async()=>{
-  const clean=await app({previousMapping:{[docRow.id]:[]}});
-  try {
-    await flush();
-    assert.equal(clean.dom.window.document.querySelector('[data-previous-cargo-id]').textContent,'—');
-  } finally {clean.close();}
-  const risky=await app({previousMapping:{[docRow.id]:[{cargo:'<img src=x onerror=alert(1)>',anio:2025,coincidencias:1}]}});
-  try {
-    await flush();
-    const cell=risky.dom.window.document.querySelector('[data-previous-cargo-id]');
-    assert.ok(cell.textContent.includes('<img src=x'));
-    assert.equal(cell.querySelector('img'),null);
-  } finally {risky.close();}
-});
-
-
-test('al buscar una factura concreta solo aparece el cargo anterior de esa factura',async()=>{
-  const a=await app({enableSearch:true,previousMapping:{[docRow.id]:[
-    {cargo:'0110',anio:2025,coincidencias:1,codigos:['f001']},
-    {cargo:'0210',anio:2025,coincidencias:1,codigos:['f002']}
-  ]}});
-  try{
-    await flush();
-    const input=a.node('buscar');
-    input.value='F-001';
-    a.node('btnBuscar').click();
-    await flush();await flush();
-    const previous=a.dom.window.document.querySelector('[data-previous-cargo-id]');
-    assert.ok(previous);
-    assert.match(previous.textContent,/0110/);
-    assert.doesNotMatch(previous.textContent,/0210/);
-  }finally{a.close();}
 });
 
 test('admin and guest export only the selected cargo with its complete invoices',async()=>{
@@ -903,7 +863,7 @@ test('top scrollbar stays synchronized with the retained bottom scrollbar',async
   a.node('btnReconnect').click();await flush();
   a.node('buscar').value='F-001';a.node('btnBuscar').click();await flush();
   const cells=a.node('tbody').querySelector('tr').cells;
-  assert.equal(cells[3].textContent,'2023');assert.equal(cells.length,13);
+  assert.equal(cells[3].textContent,'2023');assert.equal(cells.length,12);
   assert.match(cells[4].textContent,/Grupo 2, Grupo 17/);
   assert.equal(cells[6].textContent,'F-001');
   assert.equal(cells[6].querySelectorAll('mark').length,1);
@@ -924,17 +884,17 @@ test('Facturas column shows only matching invoice, GR or BV; cargo queries show 
    });
    a.node('btnReconnect').click();await flush();
    const headers=()=>[...a.dom.window.document.querySelectorAll('#docsTable thead th')].map(th=>th.textContent.trim());
-   assert.equal(headers().length,12); // Random cargo list has no Ubicación column.
-   assert.equal(a.node('tbody').querySelector('tr').cells.length,12);
+   assert.equal(headers().length,11); // Random cargo list has no Ubicación column.
+   assert.equal(a.node('tbody').querySelector('tr').cells.length,11);
    a.node('buscar').value='3388A';a.node('btnBuscar').click();await flush();
    let cells=a.node('tbody').querySelector('tr').cells;
-   assert.equal(headers().length,12);
+   assert.equal(headers().length,11);
    assert.ok(!headers().includes('Ubicación'));
-   assert.equal(cells.length,12);
+   assert.equal(cells.length,11);
    assert.equal(cells[4].textContent,'3388A');
    assert.equal(cells[5].textContent,'4 códigos en este registro');
    assert.doesNotMatch(cells[5].textContent,/F-001|GR-002|BV-003|Ubicación/);
-   assert.ok(cells[11].querySelector('button[data-export-cargo]'));
+   assert.ok(cells[10].querySelector('button[data-export-cargo]'));
    for(const [query,code,group] of [
     ['F-001','F-001','Grupo 2, Grupo 17'],
     ['GR-002','GR-002','Grupo 14'],
@@ -942,19 +902,19 @@ test('Facturas column shows only matching invoice, GR or BV; cargo queries show 
    ]){
     a.node('buscar').value=query;a.node('btnBuscar').click();await flush();
     cells=a.node('tbody').querySelector('tr').cells;
-    assert.equal(headers().length,13);
+    assert.equal(headers().length,12);
     assert.equal(headers()[4],'Ubicación');
-    assert.equal(cells.length,13);
+    assert.equal(cells.length,12);
     assert.equal(cells[6].textContent,code);
     assert.equal(cells[6].querySelectorAll('mark').length,1);
     assert.doesNotMatch(cells[6].textContent,/Ubicación|códigos en este registro|F-004/);
     assert.equal(cells[4].textContent,group);
-    assert.ok(cells[12].querySelector('button[data-export-cargo]'));
+    assert.ok(cells[11].querySelector('button[data-export-cargo]'));
    }
    a.node('btnLimpiarFiltros').click();await flush();
-   assert.equal(headers().length,12);
+   assert.equal(headers().length,11);
    assert.ok(!headers().includes('Ubicación'));
-   assert.equal(a.node('tbody').querySelector('tr').cells.length,12);
+   assert.equal(a.node('tbody').querySelector('tr').cells.length,11);
   } finally {a.close();}
  }
 });
@@ -1435,15 +1395,15 @@ test('search hides irrelevant locations, uses Sin Responsable, and clarifies gue
 
       a.state.docs[0].usuario='Importación Excel';
       a.node('btnReconnect').click();await flush();
-      assert.equal(a.node('tbody').querySelector('tr').cells[10].textContent.trim(),'Sin Responsable');
+      assert.equal(a.node('tbody').querySelector('tr').cells[9].textContent.trim(),'Sin Responsable');
 
       a.state.docs[0].usuario='Importacion Excel';
       a.node('btnReconnect').click();await flush();
-      assert.equal(a.node('tbody').querySelector('tr').cells[10].textContent.trim(),'Sin Responsable');
+      assert.equal(a.node('tbody').querySelector('tr').cells[9].textContent.trim(),'Sin Responsable');
 
       a.state.docs[0].usuario='RESPONSABLE REAL';
       a.node('btnReconnect').click();await flush();
-      assert.equal(a.node('tbody').querySelector('tr').cells[10].textContent.trim(),'RESPONSABLE REAL');
+      assert.equal(a.node('tbody').querySelector('tr').cells[9].textContent.trim(),'RESPONSABLE REAL');
       if (isAdmin) {
         assert.ok([...a.node('f_ubicacion').options].some(o=>o.value==='CD Arequipa'));
       }
@@ -1463,14 +1423,14 @@ test('administrator and guest both display reconciled Iron Mountain box, sent da
       });
       a.node('btnReconnect').click();await flush();
       const cells=a.node('tbody').querySelector('tr').cells;
-      assert.equal(cells.length,12);
+      assert.equal(cells.length,11);
       assert.equal(cells[4].textContent.trim(),'3384A');
       assert.equal(cells[6].textContent.trim(),'2032192096');
       assert.equal(cells[7].textContent.trim(),'12/06/2024');
       assert.match(cells[8].textContent,/Enviado/);
       assert.match(cells[8].querySelector('.badge').className,/b-enviado/);
       assert.equal(cells[8].textContent.trim(),'Enviado');
-      assert.equal(cells[10].textContent.trim(),'BILLY SALVADOR');
+      assert.equal(cells[9].textContent.trim(),'BILLY SALVADOR');
       assert.doesNotMatch(a.node('tbody').textContent,/La hoja de origen declara cargos enviados|Cargos enviados 2023/);
       assert.match(a.node('resumenTablas').querySelector('.kpi-summary-sent .n').textContent,/^1\b/);
       assert.match(a.node('resumenTablas').querySelector('.kpi-summary-pending .n').textContent,/^0\b/);

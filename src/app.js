@@ -19,7 +19,7 @@ import { KardexRepository, reqFromDb, docFromDb } from './repository.js';
 import { buildCargoWorkbook } from './excel-api.js';
 import { loadExistenciasFolios, prepareExistenciasExport } from './existencias-export.js';
 import { reportCargoCode } from './existencias-data.js';
-import { highlightMatch, normalizeSearch, filterDocuments, filterRequirements, invoiceSearchPresentation, assignedBoxCode, physicalBoxKey } from './search.js';
+import { highlightMatch, filterDocuments, filterRequirements, invoiceSearchPresentation, assignedBoxCode, physicalBoxKey } from './search.js';
 import './connection.css';
 import { cargoYear, locationLabel, groupsForCodes } from './cargo-details.js';
 import { cargoTotalsByYear, uniqueCargoDocuments } from './cargo-year.js';
@@ -78,83 +78,6 @@ const requestUI = setupRequirements(document.getElementById('req4Workspace'), {
   }
 });
 let queryResults = null, queryError = '', searchEpoch = 0, searchController = null;
-
-const previousCargoCache=new Map(),previousCargoPending=new Map(),previousCargoFailed=new Map();
-let previousCargoEpoch=0;
-let previousCargoBusy=false,previousCargoRows=[];
-let previousCargoDataSignature='';
-function clearPreviousCargoCache(){
-  previousCargoCache.clear();previousCargoPending.clear();previousCargoFailed.clear();previousCargoEpoch++;
-  previousCargoRows=[];previousCargoBusy=false;
-  previousCargoDataSignature='';
-}
-function previousCargoSignature(doc){
-  return [doc.id,doc.updatedAt||'',doc.fechaOrigen||'',(doc.cargos||[]).join('|')].join('~');
-}
-function previousCargoMarkup(items,invoiceCodes=[]){
-  const matched=new Set(invoiceCodes.map(normalizeSearch).filter(Boolean));
-  if(!Array.isArray(items)||!items.length)return '<span class="previous-cargo-none">—</span>';
-  const seen=new Set(),data=[];
-  for(const row of items){
-    const cargo=String(row?.cargo??'').trim(),year=Number(row?.anio);
-    if(!cargo||cargo.length>80)continue;
-    if(matched.size && !(row?.codigos||[]).some(code=>matched.has(normalizeSearch(code))))continue;
-    const anio=Number.isInteger(year)&&year>=1900&&year<=2200?year:null;
-    const key=cargo+'|'+String(anio||'');
-    if(seen.has(key))continue;
-    seen.add(key);
-    data.push({cargo,anio,count:Math.max(0,Number(row?.coincidencias)||0)});
-  }
-  if(!data.length)return '<span class="previous-cargo-none">—</span>';
-  const title=data.map(x=>x.cargo+(x.anio?' ('+x.anio+')':'')).join(', ');
-  const list=data.slice(0,3).map(x=>
-    '<span class="previous-cargo-id" title="'+escapeHtml(x.count+' documento(s) coincidente(s)')+'">'
-    +escapeHtml(x.cargo)+(x.anio?'<small> ('+x.anio+')</small>':'')+'</span>').join('');
-  return '<span class="previous-cargo-tags" title="'+escapeHtml('Cargos anteriores: '+title)+'">'
-    +list+(data.length>3?'<span class="previous-cargo-more" title="'+escapeHtml(title)+'">+'+(data.length-3)+' más</span>':'')+'</span>';
-}
-function fetchPreviousCargos(rows){
-  if(!repository?.previousCargos||!currentUserId||!rows.length)return;
-  previousCargoRows=rows;
-  if(previousCargoBusy)return;
-  const pending=rows.filter(d=>previousCargoCache.get(d.id)?.signature!==previousCargoSignature(d)
-    && !previousCargoPending.has(d.id)
-    && Date.now()-(previousCargoFailed.get(d.id)||0)>30000).slice(0,15);
-  if(!pending.length)return;
-  previousCargoBusy=true;
-  const epoch=previousCargoEpoch,generation=authGeneration;
-  const ids=pending.map(d=>d.id),signatures=new Map(pending.map(d=>[d.id,previousCargoSignature(d)]));
-  ids.forEach(id=>previousCargoPending.set(id,epoch));
-  void Promise.resolve().then(()=>repository.previousCargos(ids)).then(data=>{
-    if(epoch!==previousCargoEpoch||generation!==authGeneration||!currentUserId)return;
-    const result=data&&typeof data==='object'&&!Array.isArray(data)?data:{};
-    for(const d of pending)previousCargoCache.set(d.id,{
-      signature:signatures.get(d.id),items:Array.isArray(result[d.id])?result[d.id]:[]
-    });
-    document.querySelectorAll('[data-previous-cargo-id]').forEach(cell=>{
-      const id=cell.dataset.previousCargoId;
-      if(signatures.has(id)&&previousCargoCache.get(id)?.signature===signatures.get(id))
-        cell.innerHTML=previousCargoMarkup(previousCargoCache.get(id).items,
-          (cell.dataset.matchedInvoiceCodes||'').split(',').filter(Boolean));
-    });
-  }).catch(()=>{
-    if(epoch!==previousCargoEpoch||generation!==authGeneration)return;
-    ids.forEach(id=>previousCargoFailed.set(id,Date.now()));
-    document.querySelectorAll('[data-previous-cargo-id]').forEach(cell=>{
-      if(ids.includes(cell.dataset.previousCargoId))
-        cell.innerHTML='<span class="previous-cargo-error">No disponible</span>';
-    });
-  }).finally(()=>{
-    ids.forEach(id=>{
-      if(previousCargoPending.get(id)===epoch)previousCargoPending.delete(id);
-    });
-    if(epoch!==previousCargoEpoch)return;
-    previousCargoBusy=false;
-    setTimeout(()=>{
-      if(epoch===previousCargoEpoch)fetchPreviousCargos(previousCargoRows);
-    },250);
-  });
-}
 
 let currentPage = 0;
 let expiryGroups = {today:'', overdue:[], upcoming:[], unknown:[]};
@@ -477,13 +400,6 @@ async function refreshData() {
           if (currentUserId) refreshRequested = true;
           continue;
         }
-      }
-      // La conciliación periódica puede devolver exactamente los mismos cargos.
-      // Conservar la búsqueda ya resuelta evita volver a consultar 100 cargos por página.
-      const cargoDataSignature=docs.map(d=>`${d.id}:${d.updatedAt||''}`).join('|');
-      if(cargoDataSignature!==previousCargoDataSignature){
-        clearPreviousCargoCache();
-        previousCargoDataSignature=cargoDataSignature;
       }
       populateYearOptions();
       renderReqs(); renderDocs();
@@ -1351,7 +1267,7 @@ function renderDocs(){
   document.getElementById('realShipmentDateHead').textContent = 'Fecha de envío';
   const tbody = document.getElementById('tbody');
   if(filtered.length === 0){
-    tbody.innerHTML = `<tr><td colspan="${12+Number(showLocationColumn)}" class="empty">${escapeHtml(queryError||'Sin registros que coincidan con la consulta actual.')}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${tableHead.cells.length}" class="empty">${escapeHtml(queryError||'Sin registros que coincidan con la consulta actual.')}</td></tr>`;
   } else {
     tbody.innerHTML = filtered.map(d=>{
       const historical = d.estado==='Histórico';
@@ -1378,12 +1294,6 @@ function renderDocs(){
       const invoiceView=['solo-cargos','solo-cajas'].includes(filters.type)
         ? {...invoiceSearchPresentation(d,''),kind:'cargo',codes:[]}
         : invoiceSearchPresentation(d,search);
-      const matchedInvoiceCodes=invoiceView.kind==='invoice'?invoiceView.codes.map(normalizeSearch):[];
-      const cachedPrevious=previousCargoCache.get(d.id);
-      const previousCargoHtml=cachedPrevious?.signature===previousCargoSignature(d)
-        ? previousCargoMarkup(cachedPrevious.items,matchedInvoiceCodes)
-        : repository?.previousCargos ? '<span class="previous-cargo-pending">Consultando…</span>'
-        : '<span class="previous-cargo-none">—</span>';
       // Do not calculate group locations unless the document-code column is visible.
       const groupLocation=showLocationColumn && invoiceView.kind!=='cargo'
         ? (d.ubicacionesCodigo
@@ -1414,7 +1324,6 @@ function renderDocs(){
           </details>` : `<span class="badge ${docBadgeClass(d.estado)}">${escapeHtml(estadoTxt)}</span>`}
           ${!isSentIm(d.estado) && d.imHistoricalDecision==='revision' ? '<div class="historical-im-note">Envío histórico en revisión</div>' : ''}
         </td>
-        <td class="previous-cargo-cell" data-previous-cargo-id="${escapeHtml(d.id)}" data-matched-invoice-codes="${escapeHtml(matchedInvoiceCodes.join(','))}">${previousCargoHtml}</td>
         <td>${historical && responsableTxt==='No identificado' ? '<span class="historical-im-missing">No identificado</span>' : highlightMatch(responsableTxt||'',search)}</td>
         <td>
           <button class="secondary" data-export-cargo="${d.id}" ${!d.cargos?.length?'disabled title="Este registro no tiene cargo asignado"':''}>Exportar este cargo</button>
@@ -1423,7 +1332,6 @@ function renderDocs(){
         </td>
       </tr>`;
     }).join('');
-    fetchPreviousCargos(filtered);
   }
 
   tbody.querySelectorAll('button.danger').forEach(btn=>{
@@ -2034,7 +1942,6 @@ async function handleSession(session) {
     setAvailability(); return;
   }
   if (user && currentUserId !== user.id) {
-    clearPreviousCargoCache();
     clearInterval(adminRequestsTimer);adminRequestsTimer=null;adminRequestsEpoch++;setAdminRequestBadge(null);
     appReady = isAdmin = dataReady = false;
     reqs = []; docs = []; conditioningBatches=new Map(); preparedImSummary=null; ++preparedImSummaryEpoch;
@@ -2045,7 +1952,6 @@ async function handleSession(session) {
   }
   if (!user) {
     resetConnectionRetry();
-    clearPreviousCargoCache();
     clearInterval(adminRequestsTimer);adminRequestsTimer=null;adminRequestsEpoch++;setAdminRequestBadge(null);
     document.getElementById('adminRequestsPanel').hidden=true;
     showAuthPage(true);

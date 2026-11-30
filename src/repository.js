@@ -150,7 +150,6 @@ export class KardexRepository {
   async shippedIMBoxesMonthly() { return checked(await this.client.rpc('kardex_im_boxes_sent_monthly')); }
   async conditionedHistoricalBoxes() { return checked(await this.client.rpc('kardex_conditioned_boxes_historical')); }
   async cargoSafetyStatus() { return checked(await this.client.rpc('kardex_resguardo_estado')); }
-  async previousCargos(ids) { return checked(await this.client.rpc('kardex_previous_cargos',{p_documento_ids:ids})); }
   async requestAdminAccess() { return checked(await this.client.rpc('kardex_admin_apply')); }
   async pendingAdminRequests() { return checked(await this.client.rpc('kardex_admin_pending')); }
   async reviewAdminRequest(id,approved) { return checked(await this.client.rpc('kardex_admin_review',{p_id:id,p_approve:approved})); }
