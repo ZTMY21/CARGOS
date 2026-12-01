@@ -1388,8 +1388,7 @@ function renderPreparedImDetail() {
   const input=document.getElementById('preparedImSearch');
   const filter=input.value.trim().toLocaleLowerCase('es-PE');
   const rows=preparedImRows.filter(b=>preparedBoxGroup(b)===preparedImActiveType && String(b.fecha_envio??'').trim()==='' && (!filter || [
-    b.codigo_caja,b.numeros_cargos,b.clasificacion_caja,...(b.cargos||[]),b.responsable_preparacion,
-    b.responsable_entrega,b.responsable_recibe,b.placa_transporte
+    b.codigo_caja,b.numeros_cargos,b.clasificacion_caja,...(b.cargos||[]),b.responsable_preparacion
   ].some(x=>String(x||'').toLocaleLowerCase('es-PE').includes(filter))));
   const totalCargos=new Set(rows.flatMap(b=>(b.cargos||[]).map(c=>String(c)))).size;
   const totalCajas=new Set(rows.map(b=>physicalBoxKey(b.codigo_caja)).filter(Boolean)).size;
@@ -1414,9 +1413,6 @@ function renderPreparedImDetail() {
         ${field('Número de cargos',b.numeros_cargos||(b.cargos||[]).join('-'))}
         ${field('Clasificación de caja',b.clasificacion_caja,'Sin clasificar')}
         ${field('Fecha de envío a Iron Mountain',b.fecha_envio?fmtDate(b.fecha_envio):'','Sin registrar')}
-        ${field('Responsable en entregar',b.responsable_entrega)}
-        ${field('Responsable en recibir de I. M.',b.responsable_recibe)}
-        ${field('Placa de unidad de transporte',b.placa_transporte)}
       </dl>
       <div class="prepared-im-actions">
         <a class="excel-link-button" href="${url}" target="_blank" rel="noopener noreferrer">Abrir Excel Maestro para completar envío</a>

@@ -68,7 +68,7 @@ export async function appendPreparedBoxToMaster(bytes,box,{preparacion,responsab
     nCell('A',index,2,number)+nCell('B',index,4,stamp(preparacion))+
     textCell('C',index,5,responsable)+textCell('D',index,5,box.original_code||box.code)+
     textCell('E',index,5,cargos.join('-'))+textCell('F',index,5,box.classification||'Cajas Nuevas')+
-    emptyCell('G',index,6)+emptyCell('H',index,5)+emptyCell('I',index,5)+emptyCell('J',index,5)+'</row>';
+    emptyCell('G',index,6)+'</row>';
   const zip=await JSZip.loadAsync(bytes);
   const file=zip.file('xl/worksheets/sheet1.xml');
   const table=zip.file('xl/tables/table1.xml');
@@ -78,9 +78,9 @@ export async function appendPreparedBoxToMaster(bytes,box,{preparacion,responsab
   if (!rowPlaceholder.test(sheetXml)) throw Error('IM_MASTER_EXPECTED_EMPTY_ROW_MISSING');
   zip.file('xl/worksheets/sheet1.xml',sheetXml.replace(rowPlaceholder,rowXml));
   const tableXml=await table.async('string');
-  const oldRef='ref="A1:J'+(index-1)+'"';
+  const oldRef='ref="A1:G'+(index-1)+'"';
   if (!tableXml.includes(oldRef)) throw Error('IM_MASTER_TABLE_CHANGED');
-  zip.file('xl/tables/table1.xml',tableXml.replaceAll(oldRef,'ref="A1:J'+index+'"'));
+  zip.file('xl/tables/table1.xml',tableXml.replaceAll(oldRef,'ref="A1:G'+index+'"'));
   const result=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE'});
   const next=await readMasterRows(result,{minimumBoxes});
   if (next.length!==rows.length+1 || !next.some(row=>row.row===index&&
