@@ -78,9 +78,10 @@ export async function appendPreparedBoxToMaster(bytes,box,{preparacion,responsab
   if (!rowPlaceholder.test(sheetXml)) throw Error('IM_MASTER_EXPECTED_EMPTY_ROW_MISSING');
   zip.file('xl/worksheets/sheet1.xml',sheetXml.replace(rowPlaceholder,rowXml));
   const tableXml=await table.async('string');
-  const oldRef='ref="A1:G'+(index-1)+'"';
-  if (!tableXml.includes(oldRef)) throw Error('IM_MASTER_TABLE_CHANGED');
-  zip.file('xl/tables/table1.xml',tableXml.replaceAll(oldRef,'ref="A1:G'+index+'"'));
+  const range=tableXml.match(/<table\b[^>]*\bref="A1:([GJ])(\d+)"/);
+  if (!range || Number(range[2])!==index-1) throw Error('IM_MASTER_TABLE_CHANGED');
+  const oldRef='ref="A1:'+range[1]+(index-1)+'"';
+  zip.file('xl/tables/table1.xml',tableXml.replaceAll(oldRef,'ref="A1:'+range[1]+index+'"'));
   const result=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE'});
   const next=await readMasterRows(result,{minimumBoxes});
   if (next.length!==rows.length+1 || !next.some(row=>row.row===index&&

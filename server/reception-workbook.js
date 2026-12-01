@@ -16,7 +16,9 @@ export async function appendReceivedBoxes(bytes,readings,options) {
   if (!sheet || !table) throw Error('IM_MASTER_STRUCTURE_CHANGED');
   let sheetXml = await sheet.async('string');
   const tableXml = await table.async('string');
-  const edge = Number(tableXml.match(/<table\b[^>]*\bref="A1:G(\d+)"/)?.[1]);
+  const range = tableXml.match(/<table\b[^>]*\bref="A1:([GJ])(\d+)"/);
+  const lastColumn = range?.[1];
+  const edge = Number(range?.[2]);
   if (!edge || previous.at(-1)?.row > edge) throw Error('IM_MASTER_TABLE_CHANGED');
 
   const styles = {};
@@ -79,10 +81,11 @@ export async function appendReceivedBoxes(bytes,readings,options) {
   }
   if (!appended.length) return {bytes,added,rows:previous};
   const end = edge+appended.length;
-  sheetXml = sheetXml.replace(/(<dimension\b[^>]*\bref="A1:G)(\d+)"/,
-    (_,head,last)=>head+Math.max(Number(last),end)+'"');
+  sheetXml = sheetXml.replace(/(<dimension\b[^>]*\bref="A1:)([GJ])(\d+)"/,
+    (_,head,column,last)=>head+column+Math.max(Number(last),end)+'"');
   zip.file(sheetPath,sheetXml);
-  zip.file(tablePath,tableXml.replaceAll('ref="A1:G'+edge+'"','ref="A1:G'+end+'"'));
+  zip.file(tablePath,tableXml.replaceAll('ref="A1:'+lastColumn+edge+'"',
+    'ref="A1:'+lastColumn+end+'"'));
   const output = await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE'});
   const verified = await readMasterRows(output,options);
   if (verified.length!==previous.length+appended.length ||
