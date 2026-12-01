@@ -11,6 +11,7 @@ import {highlightMatch,normalizeSearch,filterDocuments,filterRequirements,invoic
 import {applyExistenciasFolios,reportCargoCode} from '../src/existencias-data.js';
 import {cargoYear,invoiceLocation,locationLabel,groupsForCodes} from '../src/cargo-details.js';
 import {cargoTotalsByYear,uniqueCargoDocuments} from '../src/cargo-year.js';
+import {annualCargoSummary} from '../src/annual-cargo-summary.js';
 import {cargoExpiryGroups,formatCargoDuration} from '../src/cargo-expiry.js';
 import {requestedIMBoxes,countRequestedCargos,summarizePreparedIm} from '../src/im-requests.js';
 import {summarizeShippedBoxes} from '../src/im-shipped-summary.js';
@@ -103,7 +104,7 @@ async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recov
   state.intervals=[];
   context.setInterval=(callback,delay)=>{state.intervals.push({callback,delay});return scheduleInterval(callback,delay);};
   context.Date=class extends Date {constructor(...args){super(...(args.length?args:[state.now]));}static now(){return state.now;}};
-  Object.assign(context,{cargoTotalsByYear,uniqueCargoDocuments,isSentIm,usesHistoricalImDecision,historicalShipmentDetails,HISTORICAL_IM_NOTE,cargoExpiryGroups,formatCargoDuration,limaDate,requestedIMBoxes,countRequestedCargos,summarizePreparedIm,summarizeShippedBoxes,summarizeCreatedCargos,renderImBarChart,renderCargoLineChart});
+  Object.assign(context,{cargoTotalsByYear,uniqueCargoDocuments,annualCargoSummary,isSentIm,usesHistoricalImDecision,historicalShipmentDetails,HISTORICAL_IM_NOTE,cargoExpiryGroups,formatCargoDuration,limaDate,requestedIMBoxes,countRequestedCargos,summarizePreparedIm,summarizeShippedBoxes,summarizeCreatedCargos,renderImBarChart,renderCargoLineChart});
   Object.assign(context,{
     requestCards,setupRequirements,requestReception,receptionStatus,attachBoxReception:()=>null,
     // Los módulos de interfaz externos no forman parte del test de autenticación.
@@ -1196,6 +1197,26 @@ test('admin summary groups Excel cargo years and refreshes 2026 after Google-syn
     await refresh();
     assert.deepEqual(rows(),['2020 1 cargos','2024 2 cargos','2025 1 cargos','2026 2 cargos']);
     assert.match(a.node('resumenTablas').querySelector('.kpis .kpi .n').textContent,/^6\b/);
+  }finally{a.close();}
+});
+
+test('la tabla anual muestra cargos reales y totales para cuentas administrativas',async()=>{
+  const base={...docRow};
+  const initialDocs=[{...base,id:randomUUID(),cargos:['A'],anio_origen:2025,
+    fecha_origen:'2025-10-01',periodo:null,caja_asignada:null},
+    {...base,id:randomUUID(),cargos:['B'],anio_origen:2026,
+      fecha_origen:'2026-09-01',periodo:null,caja_asignada:null},
+    {...base,id:randomUUID(),cargos:['C'],anio_origen:2024,
+      fecha_origen:'2024-01-01',periodo:null,f_envio:'2026-10-01',sustento:'firma'}];
+  const a=await app({now:Date.parse('2026-11-30T22:00:00Z'),initialDocs});
+  try{
+    const rows=[...a.dom.window.document.querySelectorAll('.summary-annual-table tbody tr')];
+    assert.equal(rows.length,7);
+    const cells=row=>[...row.children].map(cell=>cell.textContent.trim());
+    assert.deepEqual(cells(rows[4]),['2024','0','0','1']);
+    assert.deepEqual(cells(rows[5]),['2025','0','1','0']);
+    assert.deepEqual(cells(rows[6]),['2026','1','0','0']);
+    assert.deepEqual(cells(a.dom.window.document.querySelector('.summary-annual-table tfoot tr')),['Totales','1','1','1']);
   }finally{a.close();}
 });
 
