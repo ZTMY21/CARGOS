@@ -24,6 +24,7 @@ import './connection.css';
 import { cargoYear, locationLabel, groupsForCodes } from './cargo-details.js';
 import { cargoTotalsByYear, uniqueCargoDocuments } from './cargo-year.js';
 import { annualCargoSummary } from './annual-cargo-summary.js';
+import { annualSentProgress } from './annual-cargo-presentation.js';
 import { summarizeCreatedCargos } from './monthly-created-summary.js';
 import { renderCargoLineChart } from './cargo-line-chart.js';
 import { summarizeShippedBoxes } from './im-shipped-summary.js';
@@ -1081,12 +1082,22 @@ function renderDocs(){
     a==='Sin año' ? 1 : b==='Sin año' ? -1 : Number(a)-Number(b));
   const annualStatus=annualCargoSummary(summaryDocs,new Date(),isSentInSummary);
   const annualStatusTotals={total:0,upcoming:0,overdue:0,sent:0,unresolved:0};
+  const annualCountCell=(count,status)=>
+    `<td class="annual-${status}${count>0?' annual-status-active':''}">${fmtNum(count)}</td>`;
+  const annualSentCell=(sent,total)=>{
+    const {rate,band,percent}=annualSentProgress(sent,total);
+    return `<td class="annual-sent annual-sent-${band}">`+
+      `<div class="annual-sent-metric"><span class="annual-sent-count">${fmtNum(sent)}</span>`+
+      `<span class="annual-sent-percent">${percent}</span>`+
+      `<span class="annual-sent-track" aria-hidden="true"><span style="width:${rate??0}%"></span></span></div></td>`;
+  };
   const annualStatusRows=[...annualStatus.rows].map(([year,row])=>{
     const total=row.upcoming+row.overdue+row.sent+row.unresolved;
     annualStatusTotals.total+=total;
     for(const key of ['upcoming','overdue','sent','unresolved'])annualStatusTotals[key]+=row[key];
-    return `<tr><th scope="row">${year}</th><td class="annual-total">${fmtNum(total)}</td><td>${fmtNum(row.upcoming)}</td>`+
-      `<td>${fmtNum(row.overdue)}</td><td class="annual-sent">${fmtNum(row.sent)}</td></tr>`;
+    return `<tr><th scope="row">${year}</th><td class="annual-total">${fmtNum(total)}</td>`+
+      annualCountCell(row.upcoming,'upcoming')+annualCountCell(row.overdue,'overdue')+
+      annualSentCell(row.sent,total)+'</tr>';
   }).join('');
   const annualEndYear=limaDate(new Date()).slice(0,4);
   const porPeriodoHtml = aniosOrdenados.length
@@ -1191,7 +1202,7 @@ function renderDocs(){
         <table class="summary-annual-table" aria-label="Cargos por año y estado">
           <thead><tr><th scope="col">Período</th><th scope="col">Total de cargos</th><th scope="col">Cargos por vencer</th><th scope="col">Cargos vencidos</th><th scope="col">Cargos enviados</th></tr></thead>
           <tbody>${annualStatusRows}</tbody>
-          <tfoot><tr><th scope="row">Totales</th><td class="annual-total">${fmtNum(annualStatusTotals.total)}</td><td>${fmtNum(annualStatusTotals.upcoming)}</td><td>${fmtNum(annualStatusTotals.overdue)}</td><td class="annual-sent">${fmtNum(annualStatusTotals.sent)}</td></tr></tfoot>
+          <tfoot><tr><th scope="row">Totales</th><td class="annual-total">${fmtNum(annualStatusTotals.total)}</td>${annualCountCell(annualStatusTotals.upcoming,'upcoming')}${annualCountCell(annualStatusTotals.overdue,'overdue')}${annualSentCell(annualStatusTotals.sent,annualStatusTotals.total)}</tr></tfoot>
         </table>
       </div>
       ${annualStatusTotals.unresolved ? `<p class="summary-annual-note">${fmtNum(annualStatusTotals.unresolved)} cargos sin fecha válida se incluyen en «Total de cargos», pero no se pueden clasificar por vencimiento.</p>` : ''}
