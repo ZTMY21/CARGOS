@@ -1928,7 +1928,7 @@ test('enlace no permite aprobar cuenta administrativa desde invitado',async()=>{
 });
 
 
-test('Ver detalle de cajas preparadas muestra nueve campos y lleva a fila correcta del Excel',async()=>{
+test('Ver detalle de cajas preparadas omite los tres campos de transporte y conserva el Excel',async()=>{
  const a=await app({isAdmin:true});
  try{
   Object.assign(a.state.docs[0],{anio_origen:2025,periodo:null,fecha_origen:'2025-05-01',
@@ -1936,7 +1936,7 @@ test('Ver detalle de cajas preparadas muestra nueve campos y lleva a fila correc
     im_responsable_preparacion:'JUAN GALINDO'});
   a.state.preparedImRows=[{
     sheet_id:'1aWqIoj5UXAeyKhNN1paoYnTa4jdfN8LhDEcdH_lQ4mk',
-    sheet_row:2,numero:'1',fecha_preparacion:'2026-10-18',
+    sheet_row:2,numero:'<img src=x onerror=alert(1)>',fecha_preparacion:'2026-10-18',
     responsable_preparacion:'JUAN GALINDO',codigo_caja:'t2044084000',
     numeros_cargos:'502-503',cargos:['502','503'],fecha_envio:null,
     responsable_entrega:'',responsable_recibe:'<img src=x onerror=alert(1)>',
@@ -1950,8 +1950,10 @@ test('Ver detalle de cajas preparadas muestra nueve campos y lleva a fila correc
   assert.match(a.node('preparedImCount').textContent,/1 cajas · 2 cargos/);
   const detail=a.node('preparedImList');
   for(const label of ['Fecha de preparación','Responsable de preparación','Código de barras','Número de cargos',
-    'Fecha de envío','Responsable en entregar','Responsable en recibir','Placa de unidad'])
+    'Fecha de envío'])
     assert.match(detail.textContent,new RegExp(label));
+  for(const label of ['Responsable en entregar','Responsable en recibir','Placa de unidad'])
+    assert.doesNotMatch(detail.textContent,new RegExp(label));
   assert.match(detail.textContent,/t2044084000/);
   assert.match(detail.textContent,/502-503/);
   assert.match(detail.textContent,/JUAN GALINDO/);

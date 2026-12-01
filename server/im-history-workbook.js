@@ -90,7 +90,7 @@ export async function readHistoryBoxes(bytes){
 }
 
 function extractHistory(sheet){
-  const header=Array.from({length:9},(_,i)=>norm(valueText(sheet.getRow(1).getCell(i+1).value)));
+  const header=Array.from({length:6},(_,i)=>norm(valueText(sheet.getRow(1).getCell(i+1).value)));
   if(!header[3].includes('CODIGO DE BARRAS')||!header[4].includes('CARGOS')||
      !header[5].includes('FECHA DE ENVIO'))throw Error('IM_HISTORY_HEADERS_CHANGED');
   const byBox=new Map();
@@ -121,9 +121,9 @@ function shipmentFormat(sheet,xml,before){
       !['B','F'].every(column=>showsFullDate(sheet.getCell(column+row))))continue;
     const source=xml.match(shipmentRowPattern(row))?.[0];
     if(!source)continue;
-    const styles=Object.fromEntries([...source.matchAll(/<c\b[^>]*\br="([A-I])\d+"[^>]*>/g)]
+    const styles=Object.fromEntries([...source.matchAll(/<c\b[^>]*\br="([A-F])\d+"[^>]*>/g)]
       .map(match=>[match[1],Number(match[0].match(/\bs="(\d+)"/)?.[1]||0)]));
-    for(const column of 'ABCDEFGHI')styles[column]??=0;
+    for(const column of 'ABCDEF')styles[column]??=0;
     const height=source.match(/^<row\b[^>]*>/)?.[0].match(/\s(?:ht|customHeight)="[^"]*"/g)?.join('')||'';
     return {styles,height};
   }
@@ -216,12 +216,11 @@ export async function mergeIronMountainHistory(historyBytes,masterRows){
   const format=pending.length?shipmentFormat(sheet,xml,lastOccupied+1):null;
   for(const [i,item] of pending.entries()){
     const row=lastOccupied+i+1;
-    if(Array.from({length:9},(_,j)=>sheet.getRow(row).getCell(j+1).value)
+    if(Array.from({length:6},(_,j)=>sheet.getRow(row).getCell(j+1).value)
       .some(value=>value!=null&&value!==''))throw Error('IM_HISTORY_TARGET_ROW_POPULATED');
     xml=writeWorksheetCells(xml,row,{
       A:maxNumber+i+1,B:format?serial(item.preparacion):displayExcelDate(item.preparacion),
-      C:item.responsable,D:item.caja,E:item.celda,F:format?serial(item.envio):displayExcelDate(item.envio),
-      G:item.entrega||'',H:item.recibe||'',I:item.placa||''
+      C:item.responsable,D:item.caja,E:item.celda,F:format?serial(item.envio):displayExcelDate(item.envio)
     },format?.styles);
     if(format)xml=applyShipmentHeight(xml,row,format.height);
     entries.push({row,caja:item.caja,fecha_envio:dateISO(item.envio)});
@@ -255,7 +254,7 @@ export async function mergeIronMountainHistory(historyBytes,masterRows){
        normalizedCargoSet(after.getCell(5).value)!==entry.cargos ||
        JSON.stringify(after.getCell(6).style)!==JSON.stringify(before.getCell(6).style))
       throw Error('IM_HISTORY_RESHIP_READBACK_FAILED');
-    for(const col of [1,2,3,4,5,7,8,9]){
+    for(const col of [1,2,3,4,5]){
       if(valueText(after.getCell(col).value)!==valueText(before.getCell(col).value))
         throw Error('IM_HISTORY_RESHIP_UNEXPECTED_CHANGE');
     }

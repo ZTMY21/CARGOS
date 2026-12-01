@@ -8,17 +8,16 @@ import {mergeIronMountainHistory} from '../server/im-history-workbook.js';
 const HEADERS=[
  'N°','FECHA DE PREPARACION DE CAJAS','RESPONSABLE',
  'CODIGO DE BARRAS DE CAJAS','NUMERO DE CARGOS',
- 'FECHA DE ENVIO A IRON MOUNTAIN','RESPONSABLE EN ENTREGAR',
- 'RESPONSABLE EN RECIBIR DE I. M.','PLACA DE UNIDAD'
+ 'FECHA DE ENVIO A IRON MOUNTAIN'
 ];
 async function sourceWorkbook(){
   const wb=new ExcelJS.Workbook();
   const sheet=wb.addWorksheet('REGISTRO');
   sheet.addRow(HEADERS);
   sheet.addRow([625,new Date('2025-10-18T00:00:00Z'),'ANTERIOR','T2044084018',
-      '0326-0325-0324',new Date('2025-06-27T00:00:00Z'),'','','']);
+      '0326-0325-0324',new Date('2025-06-27T00:00:00Z')]);
   sheet.getRow(2).height=15;
-  for(const column of 'ABCDEFGHI')sheet.getCell(column+'2').font={
+  for(const column of 'ABCDEF')sheet.getCell(column+'2').font={
     name:'Calibri',size:11,color:{argb:'FF000000'}
   };
   sheet.getCell('B2').numFmt='dd/mm/yyyy';
@@ -37,7 +36,7 @@ async function sourceWorkbook(){
 const movement=id=>({movementId:id,requestId:'solicitud-'+id,requestDate:'2026-10-30'});
 const box=(caja,envio,extra={})=>({
   caja,envio,preparacion:'2026-10-30',responsable:'ALEXIS',
-  celda:'945-946',clasificacion:'Cajas Nuevas',entrega:'ENCARGADO',recibe:'IRON MOUNTAIN',placa:'ABC-123',...extra
+  celda:'945-946',clasificacion:'Cajas Nuevas',...extra
 });
 test('registra una caja confirmada, conserva la otra hoja y respeta columnas',async()=>{
   const original=await sourceWorkbook();
@@ -59,12 +58,10 @@ test('registra una caja confirmada, conserva la otra hoja y respeta columnas',as
   assert.equal(sh.getCell('C3').value,'ALEXIS');
   assert.equal(sh.getCell('D3').value,'T2044202150');
   assert.equal(sh.getCell('E3').value,'945-946');
-  assert.equal(sh.getCell('G3').value,'ENCARGADO');
-  assert.equal(sh.getCell('H3').value,'IRON MOUNTAIN');
-  assert.equal(sh.getCell('I3').value,'ABC-123');
+  for(const column of 'GHI')assert.equal(sh.getCell(column+'3').value,null);
   assert.equal(sh.getCell('B3').value.toISOString().slice(0,10),'2026-10-30');
   assert.equal(sh.getCell('F3').value.toISOString().slice(0,10),'2026-11-05');
-  for(const column of 'ABCDEFGHI')assert.deepEqual(sh.getCell(column+'3').style,sh.getCell(column+'2').style);
+  for(const column of 'ABCDEF')assert.deepEqual(sh.getCell(column+'3').style,sh.getCell(column+'2').style);
   assert.equal(sh.getRow(3).height,sh.getRow(2).height);
   const zip=await JSZip.loadAsync(result.bytes);
   const sheetXml=await zip.file('xl/worksheets/sheet1.xml').async('string');
@@ -93,7 +90,7 @@ test('reenvíos actualizan F en la misma fila, sin nuevas columnas, y conservan 
   assert.equal(after.getWorksheet('REGISTRO').getCell('F2').value.toISOString().slice(0,10),'2026-11-05');
   assert.deepEqual(after.getWorksheet('REGISTRO').getCell('F2').style,
     before.getWorksheet('REGISTRO').getCell('F2').style);
-  for(const col of [1,2,3,4,5,7,8,9]){
+  for(const col of [1,2,3,4,5]){
     assert.deepEqual(after.getWorksheet('REGISTRO').getRow(2).getCell(col).value,
       before.getWorksheet('REGISTRO').getRow(2).getCell(col).value);
   }
@@ -156,7 +153,7 @@ test('cargos con cero inicial y (A) coinciden sin modificar otros campos',async(
   const wb=new ExcelJS.Workbook(),sheet=wb.addWorksheet('REGISTRO');
   sheet.addRow(HEADERS);
   sheet.addRow([1,new Date('2024-06-12T00:00:00Z'),'ANTERIOR','T2032192124',
-    '3365-3366-3367-3368 (A)',new Date('2024-06-12T00:00:00Z'),'','','']);
+    '3365-3366-3367-3368 (A)',new Date('2024-06-12T00:00:00Z')]);
   sheet.getCell('F2').font={color:{argb:'FFFF0000'}};
   const result=await mergeIronMountainHistory(Buffer.from(await wb.xlsx.writeBuffer()),[
     box('T2032192124','2026-10-22',{

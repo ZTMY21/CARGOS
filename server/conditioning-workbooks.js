@@ -8,8 +8,7 @@ import {checkHeaders,displayExcelDate,writeWorksheetCells} from './workbook-cell
 const headers={
   K:'ID DE MOVIMIENTO',L:'ID DE SOLICITUD',M:'CÓDIGO DE CAJA DEL MOVIMIENTO',
   N:'CARGOS DEL MOVIMIENTO',O:'CLASIFICACIÓN DEL MOVIMIENTO',P:'FECHA DE PREPARACIÓN DEL MOVIMIENTO',
-  Q:'RESPONSABLE DE PREPARACIÓN DEL MOVIMIENTO',R:'FECHA REAL DE RETORNO',S:'PLACA DEL RETORNO',
-  T:'RESPONSABLE DE ENTREGA DEL RETORNO',U:'RESPONSABLE DE RECEPCIÓN DEL RETORNO'
+  Q:'RESPONSABLE DE PREPARACIÓN DEL MOVIMIENTO',R:'FECHA REAL DE RETORNO'
 };
 const sheetPath='xl/worksheets/sheet1.xml';
 const options={minimumBoxes:1};
@@ -48,8 +47,7 @@ function writeRequestedMovement(bytes,item){
     if(!same&&Object.keys(headers).some(col=>sheet.getCell(col+row).value!=null))
       throw Error('IM_MASTER_MOVEMENT_ROW_OCCUPIED');
     const fields={K:item.id,L:item.solicitud,M:item.codigo,N:item.cargos.join('-'),O:'POR SOLICITUD',
-      P:displayExcelDate(item.preparada),Q:item.responsable,R:displayExcelDate(item.enviada),S:item.placa||'',
-      T:item.entrega||'',U:item.recibe||''};
+      P:displayExcelDate(item.preparada),Q:item.responsable,R:displayExcelDate(item.enviada)};
     if(same&&Object.entries(fields).every(([col,value])=>cellText(sheet.getCell(col+row).value)===value))
       return {row,fields};
     return {row,fields,xml:writeWorksheetCells(writeWorksheetCells(xml,1,headers),row,fields)};
@@ -72,13 +70,9 @@ async function writeMasterBox(bytes,item){
     throw Error('IM_MASTER_EXISTING_BOX_CONFLICT');
   }
   if(!item.enviada)return bytes;
-  if(prior.envio===item.enviada){
-    if(prior.entrega!==(item.entrega||'')||prior.recibe!==(item.recibe||'')||prior.placa!==(item.placa||''))
-      throw Error('IM_MASTER_EXISTING_SHIPMENT_CONFLICT');
-    return bytes;
-  }
+  if(prior.envio===item.enviada)return bytes;
   const row=prior.row;
-  const fields={G:displayExcelDate(item.enviada),H:item.entrega||'',I:item.recibe||'',J:item.placa||''};
+  const fields={G:displayExcelDate(item.enviada)};
   const next=await editMaster(bytes,(_sheet,xml)=>({row,fields,xml:writeWorksheetCells(xml,row,fields)}));
   const sent=(await readMasterRows(next,options)).find(row=>row.caja===item.codigo);
   if(sent?.envio!==item.enviada)throw Error('IM_MASTER_SHIPMENT_NOT_VERIFIED');
@@ -94,8 +88,7 @@ export async function updateConditioningWorkbooks(maestro,historico,lote,{target
     shipments.push({
       caja:item.codigo,celda:item.cargos.join('-'),cargos:item.cargos,preparacion:item.preparada,
       responsable:item.responsable,envio:item.enviada,clasificacion:item.origen==='solicitada'?'POR SOLICITUD':'Cajas Nuevas',
-      movementId:item.id,masterPrepared:item.master_prepared,requestId:item.solicitud,requestDate:item.solicitada,
-      placa:item.placa,entrega:item.entrega,recibe:item.recibe
+      movementId:item.id,masterPrepared:item.master_prepared,requestId:item.solicitud,requestDate:item.solicitada
     });
   }
   if(shipments.length){

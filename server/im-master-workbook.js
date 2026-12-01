@@ -52,7 +52,7 @@ export async function readMasterRows(bytes,{minimumBoxes=49}={}) {
   if (workbook.worksheets.length !== 1 || workbook.worksheets[0]?.name !== IM_MASTER_NAME)
     throw Error('IM_MASTER_ONLY_ONE_SHEET');
   const sheet = workbook.worksheets[0];
-  const headers = Array.from({ length: 10 }, (_, i) => norm(sheet.getRow(1).getCell(i + 1).value));
+  const headers = Array.from({ length: 7 }, (_, i) => norm(sheet.getRow(1).getCell(i + 1).value));
   if (!headers[3].includes('CODIGO DE BARRAS') || !headers[4].includes('CARGOS') ||
       !headers[5].includes('CLASIFICACION') || !headers[6].includes('FECHA DE ENVIO'))
     throw Error('IM_MASTER_HEADERS_CHANGED');
@@ -70,7 +70,7 @@ export async function readMasterRows(bytes,{minimumBoxes=49}={}) {
     if (key.length < 6 || seen.has(key)) throw Error('IM_MASTER_DUPLICATE_BOX');
     seen.add(key);
     const receivedOnly = /^[1-9][0-9]*$/.test(text(row.getCell(1).value)) &&
-      [2,3,5,6,7,8,9,10].every(c=>row.getCell(c).value == null || row.getCell(c).value === '');
+      [2,3,5,6,7].every(c=>row.getCell(c).value == null || row.getCell(c).value === '');
     output.push({
       row: r, numero: text(row.getCell(1).value),
       preparacion: dateString(row.getCell(2).value),
@@ -78,9 +78,6 @@ export async function readMasterRows(bytes,{minimumBoxes=49}={}) {
       celda: text(row.getCell(5).value), cargos: receivedOnly ? [] : parseCargos(row.getCell(5).value),
       clasificacion: text(row.getCell(6).value),
       envio: dateString(row.getCell(7).value),
-      entrega: text(row.getCell(8).value),
-      recibe: text(row.getCell(9).value),
-      placa: text(row.getCell(10).value),
       ...(receivedOnly ? {receivedOnly:true} : {}),
     });
     if (!receivedOnly && ++withCargos > MAX_BOXES) throw Error('IM_MASTER_TOO_MANY_BOXES');

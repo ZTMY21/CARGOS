@@ -16,7 +16,7 @@ import {createBoxReceptionHandler} from '../api/box-reception.js';
 const settings={minimumBoxes:1};
 const testCode=n=>'940021'+String(n).padStart(4,'0');
 const codes=Array.from({length:100},(_,i)=>({clave:testCode(i+1),codigo:'T'+testCode(i+1)}));
-const excelFields=['preparacion','responsable','celda','clasificacion','envio','entrega','recibe','placa'];
+const excelFields=['preparacion','responsable','celda','clasificacion','envio'];
 
 test('recepción requiere un código completo incluso cuando termina sin Enter',()=>{
   for(const code of ['T940021000','94002100','TD94002100011','T94002100-01','A9400210001','S/N']) {

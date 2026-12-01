@@ -33,7 +33,7 @@ test('preparación, primer despacho y retorno actualizan copias sin duplicar fil
   const fixture=await createReceptionFixture();
   const reception=await appendReceivedBoxes(fixture.bytes,[{clave:'9000000200',codigo:'TD9000000200'}],{minimumBoxes:1});
   const archive=new ExcelJS.Workbook(),sheet=archive.addWorksheet('REGISTRO');
-  sheet.addRow(['N°','FECHA DE PREPARACIÓN','RESPONSABLE','CÓDIGO DE BARRAS','CARGOS','FECHA DE ENVÍO','ENTREGA','RECIBE','PLACA']);
+  sheet.addRow(['N°','FECHA DE PREPARACIÓN','RESPONSABLE','CÓDIGO DE BARRAS','CARGOS','FECHA DE ENVÍO']);
   sheet.addRow([1,'20/06/2025','OPERADOR','TD0900000019','00123-124-125-126','20/06/2025']);
   const historical=Buffer.from(await archive.xlsx.writeBuffer());
   const common={preparada:'2026-11-08',responsable:'Operador de prueba'};
@@ -46,7 +46,7 @@ test('preparación, primer despacho y retorno actualizan copias sin duplicar fil
   assert.equal(rows.at(-1).preparacion,'2026-11-08');
   assert.equal(rows.at(-1).envio,'');
   assert.deepEqual(first.historico,historical);
-  const shipment=[{...newBox,enviada:'2026-11-08'},{...requested,enviada:'2026-11-08',placa:'ABC-123'}];
+  const shipment=[{...newBox,enviada:'2026-11-08'},{...requested,enviada:'2026-11-08'}];
   const sent=await updateConditioningWorkbooks(first.maestro,first.historico,shipment);
   const retry=await updateConditioningWorkbooks(sent.maestro,sent.historico,shipment);
   const result=new ExcelJS.Workbook();
