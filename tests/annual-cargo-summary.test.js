@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { annualCargoSummary } from '../src/annual-cargo-summary.js';
+import { annualSentProgress } from '../src/annual-cargo-presentation.js';
 import { uniqueCargoDocuments } from '../src/cargo-year.js';
 
 const cargo = (year, code, date, sent = false) => ({
@@ -28,4 +29,20 @@ test('new Peru year appears automatically and missing recent dates are disclosed
   assert.deepEqual(after.rows.get('2027'),{upcoming:0,overdue:0,sent:0,unresolved:1});
   const old = annualCargoSummary([cargo(2021,'16',null)],new Date('2026-11-30T22:00:00Z'));
   assert.equal(old.rows.get('2021').overdue,1);
+});
+
+test('annual sent colors change at the exact thresholds and empty years stay neutral', () => {
+  const expected=[
+    [0,261,'red','0 %'],[65,261,'red','24.9 %'],
+    [66,261,'amber','25.3 %'],[130,261,'amber','49.8 %'],
+    [131,261,'green','50.2 %'],[208,261,'green','79.7 %'],
+    [209,261,'strong','80.1 %'],[171,390,'amber','43.8 %'],
+    [2939,3419,'strong','86 %']
+  ];
+  for(const [sent,total,band,percent] of expected){
+    assert.deepEqual(
+      {band:annualSentProgress(sent,total).band,percent:annualSentProgress(sent,total).percent},
+      {band,percent},`${sent}/${total}`);
+  }
+  assert.deepEqual(annualSentProgress(0,0),{rate:null,band:'empty',percent:'—'});
 });
