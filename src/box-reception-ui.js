@@ -183,7 +183,9 @@ export function attachBoxReception({repository,refresh,live=false,getRequests=()
     activate(){
       active=true;documentMode=false;
       void load();
-      clearInterval(poll);poll=setInterval(load,5000);
+      clearInterval(poll);poll=setInterval(()=>{
+        if(active&&!document.hidden)void load();
+      },20000);
     },
     deactivate(){active=false;mode.checked=false;clearInterval(poll);},
     reset(){active=false;state=null;selectedRequestId=null;recentlyClosed.clear();running=0;epoch++;mode.checked=false;documentMode=false;clearInterval(poll);render();},
