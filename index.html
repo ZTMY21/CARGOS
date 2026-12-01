@@ -1164,16 +1164,31 @@
   #grp-resumen .summary-annual-scroll{overflow-x:auto;border:1px solid #e1e6eb;border-radius:10px;}
   #grp-resumen .summary-annual-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;}
   #grp-resumen .summary-annual-table th,#grp-resumen .summary-annual-table td{
-    padding:11px 16px;border-bottom:1px solid #e1e6eb;text-align:center;white-space:nowrap;
+    padding:10px 16px;border-bottom:1px solid #e1e6eb;text-align:center;white-space:nowrap;
   }
   #grp-resumen .summary-annual-table th:first-child{text-align:left;}
   #grp-resumen .summary-annual-table thead{background:#f3f5f7;color:#35465a;font-weight:700;}
   #grp-resumen .summary-annual-table tbody th{color:#17283c;font-weight:750;}
   #grp-resumen .summary-annual-table .annual-total{color:#23465f;font-weight:750;}
-  #grp-resumen .summary-annual-table .annual-sent{background:#e9f8ee;color:#087247;font-weight:750;}
-  #grp-resumen .summary-annual-table tfoot{background:#e4f6e9;color:#087247;font-weight:750;}
+  #grp-resumen .summary-annual-table .annual-upcoming,
+  #grp-resumen .summary-annual-table .annual-overdue{background:#f7f8fa;color:#4b5563;}
+  #grp-resumen .summary-annual-table .annual-upcoming.annual-status-active{background:#fff4d6;color:#a45c00;font-weight:750;}
+  #grp-resumen .summary-annual-table .annual-overdue.annual-status-active{background:#fde8e8;color:#b4232b;font-weight:750;}
+  #grp-resumen .summary-annual-table .annual-sent{font-weight:750;min-width:160px;}
+  #grp-resumen .summary-annual-table .annual-sent-red{--annual-track:#efb8bd;--annual-fill:#b4232b;--annual-total-bg:#b4232b;background:#fde8e8;color:#b4232b;}
+  #grp-resumen .summary-annual-table .annual-sent-amber{--annual-track:#f5d9aa;--annual-fill:#a45c00;--annual-total-bg:#a45c00;background:#fff4d6;color:#a45c00;}
+  #grp-resumen .summary-annual-table .annual-sent-green{--annual-track:#c9e8d3;--annual-fill:#208456;--annual-total-bg:#208456;background:#f0f9f2;color:#176b49;}
+  #grp-resumen .summary-annual-table .annual-sent-strong{--annual-track:#b7e6c8;--annual-fill:#078854;--annual-total-bg:#078854;background:#e5f5e9;color:#087247;}
+  #grp-resumen .summary-annual-table .annual-sent-empty{--annual-track:#d9dee4;--annual-fill:#6b7280;--annual-total-bg:#6b7280;background:#f7f8fa;color:#4b5563;}
+  #grp-resumen .annual-sent-metric{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;gap:2px;}
+  #grp-resumen .annual-sent-percent{font-size:12px;}
+  #grp-resumen .annual-sent-track{display:block;width:min(100%,160px);height:4px;margin-top:4px;border-radius:4px;background:var(--annual-track);overflow:hidden;}
+  #grp-resumen .annual-sent-track>span{display:block;height:100%;border-radius:inherit;background:var(--annual-fill);}
+  #grp-resumen .summary-annual-table tfoot{background:#f7f8fa;color:#35465a;font-weight:750;}
   #grp-resumen .summary-annual-table tfoot tr>*{border-bottom:0;}
-  #grp-resumen .summary-annual-table tfoot .annual-sent{background:#078854;color:#fff;border-radius:10px;}
+  #grp-resumen .summary-annual-table tfoot .annual-sent{background:var(--annual-total-bg);color:#fff;border-radius:10px;}
+  #grp-resumen .summary-annual-table tfoot .annual-sent-track{background:rgb(255 255 255 / 35%);}
+  #grp-resumen .summary-annual-table tfoot .annual-sent-track>span{background:#fff;}
   #grp-resumen .summary-annual-note{
     margin:12px 0 0;color:#8b4c18;font-size:13px;
   }
