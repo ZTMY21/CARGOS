@@ -1213,10 +1213,17 @@ test('la tabla anual muestra cargos reales y totales para cuentas administrativa
     const rows=[...a.dom.window.document.querySelectorAll('.summary-annual-table tbody tr')];
     assert.equal(rows.length,7);
     const cells=row=>[...row.children].map(cell=>cell.textContent.trim());
-    assert.deepEqual(cells(rows[4]),['2024','0','0','1']);
-    assert.deepEqual(cells(rows[5]),['2025','0','1','0']);
-    assert.deepEqual(cells(rows[6]),['2026','1','0','0']);
-    assert.deepEqual(cells(a.dom.window.document.querySelector('.summary-annual-table tfoot tr')),['Totales','1','1','1']);
+    assert.deepEqual([...a.dom.window.document.querySelectorAll('.summary-annual-table thead th')].map(cell=>cell.textContent),
+      ['Período','Total de cargos','Cargos por vencer','Cargos vencidos','Cargos enviados']);
+    assert.deepEqual(cells(rows[4]),['2024','1','0','0','1']);
+    assert.deepEqual(cells(rows[5]),['2025','1','0','1','0']);
+    assert.deepEqual(cells(rows[6]),['2026','1','1','0','0']);
+    assert.deepEqual(cells(a.dom.window.document.querySelector('.summary-annual-table tfoot tr')),['Totales','3','1','1','1']);
+    a.state.docs.push({...base,id:randomUUID(),cargos:['D'],anio_origen:2026,
+      fecha_origen:'2026-10-01',periodo:null,caja_asignada:null});
+    a.state.events.find(x=>x.filter.table==='kardex_eventos').callback();
+    await new Promise(resolve=>setTimeout(resolve,270));
+    assert.deepEqual(cells(a.dom.window.document.querySelector('.summary-annual-table tfoot tr')),['Totales','4','2','1','1']);
   }finally{a.close();}
 });
 

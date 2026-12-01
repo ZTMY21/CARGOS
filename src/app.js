@@ -1080,14 +1080,15 @@ function renderDocs(){
   const aniosOrdenados = [...annualCounts.keys()].sort((a,b)=>
     a==='Sin año' ? 1 : b==='Sin año' ? -1 : Number(a)-Number(b));
   const annualStatus=annualCargoSummary(summaryDocs,new Date(),isSentInSummary);
-  const annualStatusTotals={upcoming:0,overdue:0,sent:0,unresolved:0};
+  const annualStatusTotals={total:0,upcoming:0,overdue:0,sent:0,unresolved:0};
   const annualStatusRows=[...annualStatus.rows].map(([year,row])=>{
-    for(const key of Object.keys(annualStatusTotals))annualStatusTotals[key]+=row[key];
-    return `<tr><th scope="row">${year}</th><td>${fmtNum(row.upcoming)}</td>`+
+    const total=row.upcoming+row.overdue+row.sent+row.unresolved;
+    annualStatusTotals.total+=total;
+    for(const key of ['upcoming','overdue','sent','unresolved'])annualStatusTotals[key]+=row[key];
+    return `<tr><th scope="row">${year}</th><td class="annual-total">${fmtNum(total)}</td><td>${fmtNum(row.upcoming)}</td>`+
       `<td>${fmtNum(row.overdue)}</td><td class="annual-sent">${fmtNum(row.sent)}</td></tr>`;
   }).join('');
   const annualEndYear=limaDate(new Date()).slice(0,4);
-  const annualUnresolved=annualStatusTotals.unresolved+annualStatus.outside;
   const porPeriodoHtml = aniosOrdenados.length
     ? aniosOrdenados.map(a=>`<div class="periodo-fila ${a==='2026'?'year-current':''}">
          <span class="year-label">${escapeHtml(a)}</span>
@@ -1188,12 +1189,13 @@ function renderDocs(){
       </div>
       <div class="summary-annual-scroll">
         <table class="summary-annual-table" aria-label="Cargos por año y estado">
-          <thead><tr><th scope="col">Período</th><th scope="col">Cargos por vencer</th><th scope="col">Cargos vencidos</th><th scope="col">Cargos enviados</th></tr></thead>
+          <thead><tr><th scope="col">Período</th><th scope="col">Total de cargos</th><th scope="col">Cargos por vencer</th><th scope="col">Cargos vencidos</th><th scope="col">Cargos enviados</th></tr></thead>
           <tbody>${annualStatusRows}</tbody>
-          <tfoot><tr><th scope="row">Totales</th><td>${fmtNum(annualStatusTotals.upcoming)}</td><td>${fmtNum(annualStatusTotals.overdue)}</td><td class="annual-sent">${fmtNum(annualStatusTotals.sent)}</td></tr></tfoot>
+          <tfoot><tr><th scope="row">Totales</th><td class="annual-total">${fmtNum(annualStatusTotals.total)}</td><td>${fmtNum(annualStatusTotals.upcoming)}</td><td>${fmtNum(annualStatusTotals.overdue)}</td><td class="annual-sent">${fmtNum(annualStatusTotals.sent)}</td></tr></tfoot>
         </table>
       </div>
-      ${annualUnresolved ? `<p class="summary-annual-note">${fmtNum(annualUnresolved)} cargos no se pueden clasificar con seguridad por falta de fecha o por pertenecer a un período fuera de 2020–${annualEndYear}. No se incluyen en los totales de la tabla.</p>` : ''}
+      ${annualStatusTotals.unresolved ? `<p class="summary-annual-note">${fmtNum(annualStatusTotals.unresolved)} cargos sin fecha válida se incluyen en «Total de cargos», pero no se pueden clasificar por vencimiento.</p>` : ''}
+      ${annualStatus.outside ? `<p class="summary-annual-note">${fmtNum(annualStatus.outside)} cargos pertenecen a un período fuera de 2020–${annualEndYear} y no aparecen en esta tabla.</p>` : ''}
     </section>
     ${receptionPreview ? '<p class="expiry-note">Preview de recepción · los guardados se hacen en el Maestro de prueba. Las solicitudes conciliadas identifican los códigos que ya constan en Iron Mountain.</p>' : isolatedRequirements ? '<p class="expiry-note">Intervención 4 · Base aislada de pruebas con una muestra de registros reales. Consolidación en Excel pendiente.</p>' : ''}
     ${expiryGroups.unknown.length ? `<p class="expiry-note">${fmtNum(cargosDe(expiryGroups.unknown))} cargos de 2025/2026 sin fecha válida para calcular el vencimiento; no se incluyen en estas alertas.</p>` : ''}
