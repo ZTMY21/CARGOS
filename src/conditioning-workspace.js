@@ -36,7 +36,7 @@ export function attachConditioningWorkspace({repository,live=false,onChanged=()=
   const workspace=scan.closest('.acond-workspace');
   const laptop=el('acondLaptop'),mobile=el('acondMobile'),scanForm=el('acondScanForm');
   let selected=null,years=[2026],yearTouched=false,active=false,busy=false,lookupVersion=0,listVersion=0,timer;
-  let mobileMode=false,step='start',camera,validatingFinal=false;
+  let mobileMode=false,step='start',camera,validatingFinal=false,backgroundRefresh=null;
   const cargoVersions=fields.map(()=>0);
   let validations=Array(3).fill(null);
   const message=text=>{el('acondMessage').textContent=text;};
@@ -442,7 +442,16 @@ export function attachConditioningWorkspace({repository,live=false,onChanged=()=
   });
   renderYears();select(null);showStep();
   return {
-    activate(){active=true;void refresh();clearInterval(timer);timer=setInterval(refresh,5000);if(!mobileMode)scan.focus();},
+    activate(){
+      active=true;void refresh();clearInterval(timer);
+      // Las acciones y Realtime actualizan el estado al instante. La consulta
+      // periódica solo concilia cambios externos y nunca debe solaparse.
+      timer=setInterval(()=>{
+        if(!active||document.hidden||backgroundRefresh)return;
+        backgroundRefresh=refresh().finally(()=>{backgroundRefresh=null;});
+      },30000);
+      if(!mobileMode)scan.focus();
+    },
     deactivate(){active=false;lookupVersion++;clearInterval(timer);if(camera||(mobileMode&&step==='read'&&!selected))restart();},
     reset(){active=false;selectedRequestId=null;recentlyClosed.clear();listVersion++;clearInterval(timer);restart();}
   };
