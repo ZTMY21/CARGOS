@@ -23,6 +23,6 @@ jobs:
           node-version: '24'
       - run: npm ci --ignore-scripts
       - name: Pruebas puntuales con repositorio simulado
-        run: node --test --test-force-exit --test-name-pattern="una búsqueda idéntica|limpiar filtros invalida|un timeout conserva resultados|la primera búsqueda de una factura|dos timeouts detienen|limpiar filtros durante la recuperación|un timeout al cargar datos|session persists beyond one hour" tests/app.test.js
+        run: node --test --test-force-exit --test-name-pattern="una búsqueda idéntica|limpiar filtros invalida|un timeout conserva resultados|la primera búsqueda de una factura|dos timeouts detienen|limpiar filtros durante la recuperación|un timeout al cargar datos|navegación y foco recientes|sincronización pendiente recupera|session persists beyond one hour" tests/app.test.js
       - name: Suite completa (sin publicar)
         run: npm test
