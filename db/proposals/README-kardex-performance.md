@@ -17,7 +17,7 @@ No elevar privilegios de `kardex_search`, conceder acceso a tablas IM ni alterar
 
 ## Siguientes validaciones
 
-1. Obtener un entorno de prueba con la definición SQL y datos representativos. Supabase Branching respondió que requiere Pro en esta organización Free. El antiguo proyecto de prueba `kardex-santa-anita-intervencion-4-preview` está en restauración; confirmar esquema, estado y datos antes de emplearlo.
+1. Obtener un entorno de prueba con la definición SQL y datos representativos. Supabase Branching respondió que requiere Pro en esta organización Free. Se restauró temporalmente el antiguo proyecto `kardex-santa-anita-intervencion-4-preview`: contiene solo 6 documentos y su última migración es del 8 de noviembre, anterior a la versión de producción. No sirve para comparar el rendimiento ni las reglas actuales; se volvió a pausar.
 2. Medir y optimizar las agregaciones privadas y la consulta lateral de la vista sin alterar su semántica ni privilegios. Probar `kardex_snapshot`, `kardex_search`, la búsqueda IM y los filtros con `EXPLAIN (ANALYZE, BUFFERS)` bajo el rol efectivo del aplicativo.
 3. Comparar salida completa, guías, boletas, cargos históricos, facturas repetidas, paginación y permisos, incluidos usuarios simultáneos y eventos Realtime.
 4. Capturar las definiciones previas, conteos y espacio; medir media, p95, errores, CPU, memoria y espacio antes y después. Dejar una reversión verificada antes de cualquier migración y requerir la aprobación del usuario para producción.
