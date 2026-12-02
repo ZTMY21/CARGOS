@@ -64,6 +64,29 @@ let dataReady = false, realtimeChannel = null, refreshTimer = null, refreshPromi
 let realtimeRetryTimer = null, realtimeRetryCount = 0;
 let refreshRequested = false;
 let refreshQueuedAt=0, pendingMutationVerification=false;
+let lastSnapshotAt=0, indicatorRefreshPromise=null, lastIndicatorRefreshAt=0;
+const SNAPSHOT_FOCUS_TTL=30000;
+function refreshWhenStale(){
+  if(!appReady||!currentUserId||document.hidden||mutationBusy||refreshPromise||refreshTimer)return;
+  if(!dataReady||!lastSnapshotAt||Date.now()-lastSnapshotAt>=SNAPSHOT_FOCUS_TTL)scheduleRefresh();
+}
+function refreshAdminIndicators(force=false){
+  if(!appReady||!isAdmin||!currentUserId||document.hidden)return;
+  if(!force && activeWorkspaceTab!=='resumen')return;
+  if(indicatorRefreshPromise)return indicatorRefreshPromise;
+  if(!force&&lastIndicatorRefreshAt&&Date.now()-lastIndicatorRefreshAt<60000)return;
+  const generation=authGeneration;
+  indicatorRefreshPromise=(async()=>{
+    // Ejecutar en serie, no competir cuatro consultas a la vez con el módulo activo.
+    for(const run of [reloadPreparedImSummary,reloadRequestedIM,reloadShippedBoxesSummary,()=>preparedMonthlyKpi?.refresh()]){
+      if(generation!==authGeneration||!currentUserId||!isAdmin)return;
+      if(!force&&(activeWorkspaceTab!=='resumen'||searchInFlight||mutationBusy))return;
+      await run();
+    }
+    if(generation===authGeneration)lastIndicatorRefreshAt=Date.now();
+  })().catch(()=>{}).finally(()=>{indicatorRefreshPromise=null;});
+  return indicatorRefreshPromise;
+}
 let authGeneration = 0, currentUserId = null;
 let connectionRetryTimer = null, connectionRetryCount = 0;
 let pendingReqId = null, pendingDocId = null;
@@ -302,7 +325,8 @@ function selectWorkspaceTab(tab,focus=false) {
   if(focus)(document.querySelector(`#workspaceTabs [data-workspace="${tab}"]`)
     || (tab==='solicitudes'?document.getElementById('btnTopAdminRequests'):null))?.focus();
   if(tab==='solicitudes')void refreshAdminRequests();
-  if(receptionEnabled && (tab==='resumen'||tab==='requerimientos'))void refreshData().catch(()=>{});
+  if(receptionEnabled && (tab==='resumen'||tab==='requerimientos'))refreshWhenStale();
+  if(tab==='resumen')void refreshAdminIndicators();
 }
 document.getElementById('btnTopAdminRequests').addEventListener('click',()=>{
   if(!appReady||!isAdmin)return;
@@ -415,11 +439,13 @@ async function refreshData() {
     do {
       refreshRequested = false;
       const generation = authGeneration;
-      const [snapshot, detail, conditioningData] = await Promise.all([
-        repository.snapshot(),
-        isAdmin ? repository.requestTracking().catch(() => null) : null,
-        isAdmin && receptionEnabled ? repository.conditioning('listar').catch(() => null) : null
-      ]);
+      // El snapshot es la lectura principal. No lanzar consultas costosas en
+      // paralelo con él, especialmente durante un cambio de pestaña.
+      const snapshot=await repository.snapshot();
+      if(generation!==authGeneration||!currentUserId){if(currentUserId)refreshRequested=true;continue;}
+      const detail=isAdmin ? await repository.requestTracking().catch(()=>requestTracking) : null;
+      if(generation!==authGeneration||!currentUserId){if(currentUserId)refreshRequested=true;continue;}
+      const conditioningData=isAdmin && receptionEnabled ? await repository.conditioning('listar').catch(()=>null) : null;
       if (generation !== authGeneration || !currentUserId) {
         if (currentUserId) refreshRequested = true;
         continue;
@@ -453,19 +479,17 @@ async function refreshData() {
       }
       populateYearOptions();
       renderReqs(); renderDocs();
-      if(isAdmin)loadSummaryFolioMetadata();
+      if(isAdmin&&activeWorkspaceTab==='resumen')loadSummaryFolioMetadata();
       if(isAdmin) {
         if (document.getElementById('preparedImSheet').open) void reloadPreparedImDetail();
         if(appReady) {
-          void reloadPreparedImSummary();
-          void reloadRequestedIM();
-          void reloadShippedBoxesSummary();
-          void preparedMonthlyKpi?.refresh();
+          void refreshAdminIndicators();
         }
       }
       const selected = document.getElementById('f_cajaAsignada').value;
       populateCajaAsignadaOptions(selected);
       dataReady = true;
+      lastSnapshotAt=Date.now();
       resetConnectionRetry();
       if (!navigator.onLine) setStatus('Sin conexión — Los cambios requieren conexión en línea','error');
       else if (refreshRequested || refreshTimer || mutationBusy) setStatus('Conectado — Actualizando información', 'pending');
@@ -479,18 +503,20 @@ async function refreshData() {
 }
 function scheduleRefresh() {
   invalidateSearchCache();
+  if(refreshPromise){refreshRequested=true;return;}
   if(!refreshQueuedAt)refreshQueuedAt=Date.now();
-  clearTimeout(refreshTimer);
+  if(refreshTimer)return;
   const userId=currentUserId;
   const run=async()=>{
     refreshTimer=null;
     if(!userId||userId!==currentUserId||!navigator.onLine){refreshQueuedAt=0;return;}
     // Diferir brevemente solo las consultas automáticas. Un guardado o refresco
     // explícito conserva su recorrido. No posponer una actualización sin límite.
-    if(searchInFlight&&!mutationBusy&&Date.now()-refreshQueuedAt<18000){refreshTimer=setTimeout(run,500);return;}
+    if((searchInFlight||mutationBusy)&&Date.now()-refreshQueuedAt<18000){refreshTimer=setTimeout(run,500);return;}
     refreshQueuedAt=0;
     try { await refreshData(); }
     catch (error) {
+      dataReady=false;
       setStatus(`Sincronización pendiente: ${readableError(error)}`,
         navigator.onLine && transientConnectionError(error) ? 'pending' : 'error');
       if (transientConnectionError(error)) scheduleConnectionRetry();
@@ -2009,7 +2035,7 @@ function showRecoveryForm(recovering) {
 async function handleSession(session) {
   const generation = ++authGeneration;
   const user = session?.user;
-  if(currentUserId!==user?.id){resetSearchSession();clearTimeout(refreshTimer);refreshTimer=null;refreshQueuedAt=0;pendingMutationVerification=false;clearTimeout(realtimeRetryTimer);realtimeRetryTimer=null;realtimeRetryCount=0;}
+  if(currentUserId!==user?.id){lastSnapshotAt=0;lastIndicatorRefreshAt=0;resetSearchSession();clearTimeout(refreshTimer);refreshTimer=null;refreshQueuedAt=0;pendingMutationVerification=false;clearTimeout(realtimeRetryTimer);realtimeRetryTimer=null;realtimeRetryCount=0;}
   showRecoveryForm(passwordRecovery && !!user);
   if (passwordRecovery && user) {
     appReady = isAdmin = dataReady = false;
@@ -2096,9 +2122,7 @@ async function handleSession(session) {
     }
     appReady = true;
     if(isAdmin) {
-      void reloadPreparedImSummary();
-      void reloadRequestedIM();
-      void reloadShippedBoxesSummary();
+      void refreshAdminIndicators();
       void refreshAdminRequests();
       clearInterval(adminRequestsTimer);
       adminRequestsTimer=setInterval(()=>{
@@ -2241,7 +2265,7 @@ window.addEventListener('offline',()=>{invalidateSearchCache();channelReady=fals
 window.addEventListener('online',()=>{if(currentUserId){resetConnectionRetry();if(appReady){subscribeRealtime();scheduleRefresh();if(isAdmin)void refreshAdminRequests();}else scheduleConnectionRetry(true);}});
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden && currentUserId && appReady) {
-    scheduleRefresh();
+    refreshWhenStale();
     if(isAdmin)void refreshAdminRequests();
   }
 });
@@ -2439,10 +2463,7 @@ document.getElementById('adminRequestsList').addEventListener('click',async even
 setInterval(()=>{
   if(!document.hidden) {
     if(appReady && isAdmin && currentUserId && !mutationBusy){
-      void reloadPreparedImSummary();
-      void reloadRequestedIM();
-      void reloadShippedBoxesSummary();
-      void preparedMonthlyKpi?.refresh();
+      void refreshAdminIndicators();
     }
     if(appReady && isAdmin && expiryGroups.today !== limaDate(new Date())) renderDocs();
     else if(appReady && isAdmin &&
@@ -2456,15 +2477,7 @@ setInterval(()=>{
   if(appReady && isAdmin && currentUserId && !document.hidden && !mutationBusy)
     scheduleRefresh();
 },300000);
-document.addEventListener('visibilitychange',()=>{
-  if(document.hidden)return;
-  // Una pestaña que estuvo en segundo plano debe traer el Kardex y
-  // recalcular cargos vencidos, preparados y envíos al volver a abrirse.
-  if(appReady&&currentUserId&&!mutationBusy)scheduleRefresh();
-});
-window.addEventListener('focus',()=>{
-  if(appReady&&currentUserId&&!document.hidden&&!mutationBusy)scheduleRefresh();
-});
+window.addEventListener('focus',refreshWhenStale);
 // Carga guiada desde Excel a la hoja original; el endpoint valida permisos y evita escrituras en Preview.
 attachScanImport({
   supabase,isAdmin:()=>isAdmin,appReady:()=>appReady,isPreview:()=>isPreview,
