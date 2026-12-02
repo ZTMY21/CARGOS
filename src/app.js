@@ -63,6 +63,7 @@ let adminEmailLinkReviewed = false;
 let dataReady = false, realtimeChannel = null, refreshTimer = null, refreshPromise = null;
 let realtimeRetryTimer = null, realtimeRetryCount = 0;
 let refreshRequested = false;
+let refreshQueuedAt=0, pendingMutationVerification=false;
 let authGeneration = 0, currentUserId = null;
 let connectionRetryTimer = null, connectionRetryCount = 0;
 let pendingReqId = null, pendingDocId = null;
@@ -201,6 +202,8 @@ function message(id, value, error = false) {
   node.style.color = error ? 'var(--red)' : 'var(--green)';
 }
 function setStatus(value, state = '') {
+  // Un snapshot exitoso no demuestra por sí solo el resultado de una escritura incierta.
+  if(value==='Conectado en línea — Sincronizado' && pendingMutationVerification){value='Datos actualizados — Guardado pendiente de verificación';state='pending';}
   const statusNode=document.getElementById('connectionStatus');
   // Presentación exclusiva de la cabecera: no cambia el estado real ni la sincronización.
   if(value==='Conectado en línea — Sincronizado'){
@@ -443,7 +446,7 @@ async function refreshData() {
       dataReady = true;
       resetConnectionRetry();
       if (!navigator.onLine) setStatus('Sin conexión — Los cambios requieren conexión en línea','error');
-      else if (refreshRequested || mutationBusy) setStatus('Conectado — Actualizando información', 'pending');
+      else if (refreshRequested || refreshTimer || mutationBusy) setStatus('Conectado — Actualizando información', 'pending');
       else if (channelReady) setStatus('Conectado en línea — Sincronizado', 'online');
       else setStatus('Reconectando automáticamente', 'pending');
       setAvailability();
@@ -454,17 +457,24 @@ async function refreshData() {
 }
 function scheduleRefresh() {
   invalidateSearchCache();
+  if(!refreshQueuedAt)refreshQueuedAt=Date.now();
   clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(async () => {
+  const userId=currentUserId;
+  const run=async()=>{
     refreshTimer=null;
-    if(!currentUserId || !navigator.onLine)return;
+    if(!userId||userId!==currentUserId||!navigator.onLine){refreshQueuedAt=0;return;}
+    // Diferir brevemente solo las consultas automáticas. Un guardado o refresco
+    // explícito conserva su recorrido. No posponer una actualización sin límite.
+    if(searchInFlight&&!mutationBusy&&Date.now()-refreshQueuedAt<5000){refreshTimer=setTimeout(run,500);return;}
+    refreshQueuedAt=0;
     try { await refreshData(); }
     catch (error) {
       setStatus(`Sincronización pendiente: ${readableError(error)}`,
         navigator.onLine && transientConnectionError(error) ? 'pending' : 'error');
       if (transientConnectionError(error)) scheduleConnectionRetry();
     }
-  }, 200);
+  };
+  refreshTimer=setTimeout(run,200);
 }
 async function runMutation(button, action, messageId = 'msgGuardado') {
   if (!appReady || !isAdmin || mutationBusy) return;
@@ -482,7 +492,7 @@ async function runMutation(button, action, messageId = 'msgGuardado') {
   } catch (error) {
     message(messageId, readableError(error), true);
     if(transientConnectionError(error)){
-      dataReady=false;
+      dataReady=false;pendingMutationVerification=true;
       message(messageId,'No se pudo confirmar el resultado. Consulta el registro antes de repetir la operación; no se reenviará automáticamente.',true);
       setStatus('Guardado pendiente de verificación','pending');scheduleConnectionRetry();
     }else setStatus('No se pudo guardar — Revisa el mensaje del formulario', 'error');
@@ -1977,7 +1987,7 @@ function showRecoveryForm(recovering) {
 async function handleSession(session) {
   const generation = ++authGeneration;
   const user = session?.user;
-  if(currentUserId!==user?.id){resetSearchSession();clearTimeout(realtimeRetryTimer);realtimeRetryTimer=null;realtimeRetryCount=0;}
+  if(currentUserId!==user?.id){resetSearchSession();clearTimeout(refreshTimer);refreshTimer=null;refreshQueuedAt=0;pendingMutationVerification=false;clearTimeout(realtimeRetryTimer);realtimeRetryTimer=null;realtimeRetryCount=0;}
   showRecoveryForm(passwordRecovery && !!user);
   if (passwordRecovery && user) {
     appReady = isAdmin = dataReady = false;
@@ -2005,7 +2015,7 @@ async function handleSession(session) {
     showRecoveryForm(false);
     currentUserId = null; appReady = isAdmin = dataReady = channelReady = false;
     activeWorkspaceTab='resumen';
-    clearTimeout(refreshTimer);
+    clearTimeout(refreshTimer);refreshTimer=null;refreshQueuedAt=0;
     if (realtimeChannel) { await supabase.removeChannel(realtimeChannel); realtimeChannel = null; }
     resetSearchSession();
     reqs = []; docs = []; conditioningBatches=new Map(); preparedImSummary=null; ++preparedImSummaryEpoch;
@@ -2177,6 +2187,10 @@ document.getElementById('btnReconnect').addEventListener('click',async ()=>{
     const {data,error} = await supabase.auth.getSession();
     if (error) throw error;
     await handleSession(data.session);
+    if(pendingMutationVerification && dataReady && data.session?.user?.id===currentUserId && confirm('La última escritura tuvo un resultado incierto. ¿Ya revisaste el registro correspondiente y confirmaste su estado? No se volverá a enviar automáticamente.')){
+      pendingMutationVerification=false;
+      if(channelReady && navigator.onLine && !refreshRequested && !refreshTimer && !mutationBusy)setStatus('Conectado en línea — Sincronizado','online');
+    }
   } catch(error) { setStatus(readableError(error),'error'); }
 });
 document.getElementById('btnRefreshNewCargos').addEventListener('click',async event=>{
