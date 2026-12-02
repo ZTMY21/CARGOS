@@ -443,10 +443,11 @@ export function attachConditioningWorkspace({repository,live=false,onChanged=()=
   renderYears();select(null);showStep();
   return {
     activate(){
-      if(active)return;
       active=true;clearInterval(timer);
-      const initial=refresh();backgroundRefresh=initial;
-      void initial.finally(()=>{if(backgroundRefresh===initial)backgroundRefresh=null;});
+      if(!backgroundRefresh){
+        const initial=refresh();backgroundRefresh=initial;
+        void initial.finally(()=>{if(backgroundRefresh===initial)backgroundRefresh=null;});
+      }
       // Las acciones y Realtime actualizan el estado al instante. La consulta
       // periódica solo concilia cambios externos y nunca debe solaparse.
       timer=setInterval(()=>{
