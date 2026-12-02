@@ -96,6 +96,7 @@ async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recov
   }
   if(enableSearch) FakeRepository.prototype.search=async(filters,offset,limit)=>{
     state.searchCalls.push({...filters});
+    if(state.searchGate)await state.searchGate;
     if(state.searchFailures-->0)throw {code:'57014',message:'canceling statement due to statement timeout'};
     const found=filterDocuments(state.docs.map(docFromDb),state.reqs.map(reqFromDb),filters);
     const selected=found.slice(offset,offset+limit);
@@ -859,6 +860,35 @@ test('top scrollbar stays synchronized with the retained bottom scrollbar',async
   assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 0');
   assert.match(a.node('tbody').textContent,/Sin registros/);
  }finally{a.close();}
+});
+
+test('una búsqueda idéntica en curso no dispara una segunda RPC',async()=>{
+ const a=await app({enableSearch:true});
+ let release;
+ try {
+  a.state.searchGate=new Promise(resolve=>{release=resolve;});
+  a.node('buscar').value='F-001';a.node('btnBuscar').click();await flush();
+  a.node('btnBuscar').click();await flush();
+  assert.equal(a.state.searchCalls.length,1);
+  assert.match(a.node('conteoResultados').textContent,/Buscando/);
+  assert.equal(a.node('btnPaginaSiguiente').disabled,true);
+  release();await flush();
+  assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 1');
+ }finally{release?.();a.close();}
+});
+
+test('limpiar filtros invalida una respuesta de búsqueda tardía',async()=>{
+ const a=await app({enableSearch:true});
+ let release;
+ try {
+  a.state.searchGate=new Promise(resolve=>{release=resolve;});
+  a.node('buscar').value='NO-EXISTE-999';a.node('btnBuscar').click();await flush();
+  a.node('btnLimpiarFiltros').click();await flush();
+  assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 1');
+  release();await flush();
+  assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 1');
+  assert.match(a.node('tbody').textContent,/F-001/);
+ }finally{release?.();a.close();}
 });
 
 test('un timeout conserva resultados anteriores y el reintento muestra la consulta vigente',async()=>{
