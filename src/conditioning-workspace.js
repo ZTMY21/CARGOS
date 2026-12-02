@@ -443,16 +443,21 @@ export function attachConditioningWorkspace({repository,live=false,onChanged=()=
   renderYears();select(null);showStep();
   return {
     activate(){
-      active=true;void refresh();clearInterval(timer);
+      active=true;clearInterval(timer);
+      if(!backgroundRefresh){
+        const initial=refresh();backgroundRefresh=initial;
+        void initial.finally(()=>{if(backgroundRefresh===initial)backgroundRefresh=null;});
+      }
       // Las acciones y Realtime actualizan el estado al instante. La consulta
       // periódica solo concilia cambios externos y nunca debe solaparse.
       timer=setInterval(()=>{
-        if(!active||document.hidden||backgroundRefresh)return;
-        backgroundRefresh=refresh().finally(()=>{backgroundRefresh=null;});
-      },30000);
+        if(!active||document.hidden||backgroundRefresh||busy||validatingFinal)return;
+        const pending=refresh();backgroundRefresh=pending;
+        void pending.finally(()=>{if(backgroundRefresh===pending)backgroundRefresh=null;});
+      },60000);
       if(!mobileMode)scan.focus();
     },
-    deactivate(){active=false;lookupVersion++;clearInterval(timer);if(camera||(mobileMode&&step==='read'&&!selected))restart();},
+    deactivate(){active=false;lookupVersion++;listVersion++;backgroundRefresh=null;clearInterval(timer);if(camera||(mobileMode&&step==='read'&&!selected))restart();},
     reset(){active=false;selectedRequestId=null;recentlyClosed.clear();listVersion++;clearInterval(timer);restart();}
   };
 }

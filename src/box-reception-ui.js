@@ -54,6 +54,7 @@ export function attachBoxReception({repository,refresh,live=false,getRequests=()
   };
   let selectedRequestId=null;
   let active=false, state=null, epoch=0, version=0, running=0, job=Promise.resolve(), poll=null, documentMode=false;
+  let loadInFlight=null;
   const notify = (message,error=false) => {
     feedback.textContent=message;
     feedback.style.color=error?'var(--red)':'var(--muted)';
@@ -109,6 +110,8 @@ export function attachBoxReception({repository,refresh,live=false,getRequests=()
   const load = async () => {
     const call=epoch, revision=version;
     if (running||!active) return;
+    if(loadInFlight?.epoch===call&&loadInFlight?.version===revision)return;
+    const ticket={epoch:call,version:revision};loadInFlight=ticket;
     try {
       const requests=getRequests();
       const pending=requests.filter(row=>!isClosed(row));
@@ -118,10 +121,10 @@ export function attachBoxReception({repository,refresh,live=false,getRequests=()
       if (!active||epoch!==call||revision!==version||running) return;
       if (state?.id!==data?.id) mode.checked=false;
       state=keepPending(data);selectedRequestId=state?.id??null;render();
-      if(requested && data && !state)void load();
+      if(requested && data && !state){loadInFlight=null;void load();}
     } catch {
       if (active&&epoch===call) notify('No se pudo consultar la recepción. Vuelve a abrir Control de cajas.',true);
-    }
+    } finally {if(loadInFlight===ticket)loadInFlight=null;}
   };
   const enqueue = (operation,success) => {
     const call=epoch, id=state?.id;
@@ -184,10 +187,10 @@ export function attachBoxReception({repository,refresh,live=false,getRequests=()
       active=true;documentMode=false;
       void load();
       clearInterval(poll);poll=setInterval(()=>{
-        if(active&&!document.hidden)void load();
-      },20000);
+        if(active&&!document.hidden&&!running&&!loadInFlight)void load();
+      },60000);
     },
-    deactivate(){active=false;mode.checked=false;clearInterval(poll);},
+    deactivate(){active=false;version++;loadInFlight=null;mode.checked=false;clearInterval(poll);},
     reset(){active=false;state=null;selectedRequestId=null;recentlyClosed.clear();running=0;epoch++;mode.checked=false;documentMode=false;clearInterval(poll);render();},
     stop(){
       if (!mode.checked && !state) return;
