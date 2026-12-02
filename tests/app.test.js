@@ -82,7 +82,7 @@ async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recov
     async requestAdminAccess(){state.adminApplications=(state.adminApplications||0)+1;return {estado:'pendiente'};}
     async pendingAdminRequests(){if(state.adminRequestsError)throw new Error('Sin conexión');return state.adminPendingRequests||[];}
     async reviewAdminRequest(id,approved){(state.adminDecisions??=[]).push({id,approved});state.adminPendingRequests=(state.adminPendingRequests||[]).filter(req=>req.id!==id);return {estado:approved?'aprobado':'rechazado'};}
-    async snapshot(){state.snapshots++;if(snapshotFailures-->0)throw {code:'57014',message:'canceling statement due to statement timeout'};return structuredClone({requerimientos:state.reqs,documentos:state.docs,resumen_anual_referencia:annualReference});}
+    async snapshot(){state.snapshots++;if(state.snapshotGate)await state.snapshotGate;if(state.backgroundSnapshotFailures>0){state.backgroundSnapshotFailures--;throw {code:'57014',message:'canceling statement due to statement timeout'};}if(snapshotFailures-->0)throw {code:'57014',message:'canceling statement due to statement timeout'};return structuredClone({requerimientos:state.reqs,documentos:state.docs,resumen_anual_referencia:annualReference});}
     async saveDoc(data,editing){
       state.updates.push({data,editing});if(failSave)throw new Error('Servidor no disponible');
       if(editing){const existing=state.docs.find(r=>r.id===editing.id);if(existing.updated_at!==editing.updatedAt)throw new Error('Otro usuario modificó el registro');}
@@ -138,6 +138,44 @@ test('blank login page hides the entire Kardex until successful authentication a
   assert.equal(a.node('authPassword').value,'');assert.equal(a.node('appShell').hidden,false);
   a.node('btnSignOut').click();await flush();
   assert.equal(a.node('appShell').hidden,true);assert.equal(a.node('authOverlay').hidden,false);
+ }finally{a.close();}
+});
+
+test('navegación y foco recientes no disparan otra descarga global',async()=>{
+ const a=await app({receptionPreview:true});
+ try{
+  Object.defineProperty(a.dom.window.document,'hidden',{configurable:true,value:false});
+  await new Promise(resolve=>setTimeout(resolve,300));await flush();
+  const initial=a.state.snapshots;
+  for(let i=0;i<5;i++){
+    a.dom.window.dispatchEvent(new a.dom.window.Event('focus'));
+    a.dom.window.document.dispatchEvent(new a.dom.window.Event('visibilitychange'));
+    a.node('workspaceTabRequerimientos').click();
+    a.node('workspaceTabResumen').click();
+  }
+  await new Promise(resolve=>setTimeout(resolve,350));await flush();
+  assert.equal(a.state.snapshots,initial);
+  assert.equal(a.node('authOverlay').hidden,true);
+ }finally{a.close();}
+});
+
+test('sincronización pendiente recupera sesión y datos sin ráfaga de eventos',async()=>{
+ const a=await app();
+ try{
+  Object.defineProperty(a.dom.window.document,'hidden',{configurable:true,value:false});
+  await new Promise(resolve=>setTimeout(resolve,300));await flush();
+  const initial=a.state.snapshots;
+  a.state.backgroundSnapshotFailures=1;
+  const event=a.state.events.find(e=>e.filter.table==='kardex_eventos');
+  event.callback();await new Promise(resolve=>setTimeout(resolve,300));await flush();
+  assert.match(a.node('connectionStatus').textContent,/Sincronización pendiente/);
+  for(let i=0;i<10;i++){event.callback();a.dom.window.dispatchEvent(new a.dom.window.Event('focus'));}
+  await new Promise(resolve=>setTimeout(resolve,300));
+  assert.equal(a.state.snapshots,initial+1,'no saltar la espera entre reintentos');
+  for(let i=0;i<15 && a.node('connectionStatus').textContent!=='Conectado en líneaSincronizado';i++)await new Promise(resolve=>setTimeout(resolve,150));
+  assert.equal(a.node('connectionStatus').textContent,'Conectado en líneaSincronizado');
+  assert.equal(a.state.snapshots,initial+2);
+  assert.equal(a.state.signOuts,0);
  }finally{a.close();}
 });
 
