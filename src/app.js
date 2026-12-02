@@ -67,12 +67,12 @@ let refreshQueuedAt=0, pendingMutationVerification=false;
 let lastSnapshotAt=0, indicatorRefreshPromise=null, lastIndicatorRefreshAt=0;
 const SNAPSHOT_FOCUS_TTL=30000;
 function refreshWhenStale(){
-  if(!appReady||!currentUserId||document.hidden||mutationBusy||refreshPromise||refreshTimer)return;
+  if(!appReady||!currentUserId||document.hidden||mutationBusy||refreshPromise||refreshTimer||connectionRetryTimer)return;
   if(!dataReady||!lastSnapshotAt||Date.now()-lastSnapshotAt>=SNAPSHOT_FOCUS_TTL)scheduleRefresh();
 }
 function refreshAdminIndicators(force=false){
-  if(!appReady||!isAdmin||!currentUserId||document.hidden)return;
-  if(!force && activeWorkspaceTab!=='resumen')return;
+  if(!appReady||!isAdmin||!currentUserId)return;
+  if(activeWorkspaceTab!=='resumen')return;
   if(indicatorRefreshPromise)return indicatorRefreshPromise;
   if(!force&&lastIndicatorRefreshAt&&Date.now()-lastIndicatorRefreshAt<60000)return;
   const generation=authGeneration;
@@ -80,7 +80,7 @@ function refreshAdminIndicators(force=false){
     // Ejecutar en serie, no competir cuatro consultas a la vez con el módulo activo.
     for(const run of [reloadPreparedImSummary,reloadRequestedIM,reloadShippedBoxesSummary,()=>preparedMonthlyKpi?.refresh()]){
       if(generation!==authGeneration||!currentUserId||!isAdmin)return;
-      if(!force&&(activeWorkspaceTab!=='resumen'||searchInFlight||mutationBusy))return;
+      if(activeWorkspaceTab!=='resumen'||searchInFlight||mutationBusy)return;
       await run();
     }
     if(generation===authGeneration)lastIndicatorRefreshAt=Date.now();
@@ -326,7 +326,7 @@ function selectWorkspaceTab(tab,focus=false) {
     || (tab==='solicitudes'?document.getElementById('btnTopAdminRequests'):null))?.focus();
   if(tab==='solicitudes')void refreshAdminRequests();
   if(receptionEnabled && (tab==='resumen'||tab==='requerimientos'))refreshWhenStale();
-  if(tab==='resumen')void refreshAdminIndicators();
+  if(tab==='resumen'){void refreshAdminIndicators();if(isAdmin&&(!resumenFolioSnapshot||resumenFolioSnapshot.generation!==authGeneration))void loadSummaryFolioMetadata();}
 }
 document.getElementById('btnTopAdminRequests').addEventListener('click',()=>{
   if(!appReady||!isAdmin)return;
@@ -480,6 +480,8 @@ async function refreshData() {
       populateYearOptions();
       renderReqs(); renderDocs();
       if(isAdmin&&activeWorkspaceTab==='resumen')loadSummaryFolioMetadata();
+      else if(isAdmin)resumenFolioSnapshot=null;
+      lastIndicatorRefreshAt=0;
       if(isAdmin) {
         if (document.getElementById('preparedImSheet').open) void reloadPreparedImDetail();
         if(appReady) {
@@ -504,6 +506,8 @@ async function refreshData() {
 function scheduleRefresh() {
   invalidateSearchCache();
   if(refreshPromise){refreshRequested=true;return;}
+  // Si ya hay recuperación programada, no acortar su backoff por cada evento.
+  if(connectionRetryTimer&&!dataReady)return;
   if(!refreshQueuedAt)refreshQueuedAt=Date.now();
   if(refreshTimer)return;
   const userId=currentUserId;
@@ -2035,7 +2039,7 @@ function showRecoveryForm(recovering) {
 async function handleSession(session) {
   const generation = ++authGeneration;
   const user = session?.user;
-  if(currentUserId!==user?.id){lastSnapshotAt=0;lastIndicatorRefreshAt=0;resetSearchSession();clearTimeout(refreshTimer);refreshTimer=null;refreshQueuedAt=0;pendingMutationVerification=false;clearTimeout(realtimeRetryTimer);realtimeRetryTimer=null;realtimeRetryCount=0;}
+  if(currentUserId!==user?.id){lastSnapshotAt=0;lastIndicatorRefreshAt=0;resetConnectionRetry();resetSearchSession();clearTimeout(refreshTimer);refreshTimer=null;refreshQueuedAt=0;pendingMutationVerification=false;clearTimeout(realtimeRetryTimer);realtimeRetryTimer=null;realtimeRetryCount=0;}
   showRecoveryForm(passwordRecovery && !!user);
   if (passwordRecovery && user) {
     appReady = isAdmin = dataReady = false;
