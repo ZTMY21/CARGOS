@@ -46,7 +46,7 @@ replacement text:=$replace$select v.* from public.kardex_documentos_resumen v cr
      or (not exists(select 1 from exact_cargo) and (
        not invoice_exact or i.q='' or exists(
          select 1 from public.documentos d where d.id=v.id
-         and d.busqueda_facturas ~ ('(^|[,;\n])'||i.q||'([,;\n]|$)')
+         and d.busqueda_facturas like '%'||i.q||'%' -- superset; el predicado exacto original permanece intacto
        )
      ))$replace$;
 BEGIN
