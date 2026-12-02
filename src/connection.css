@@ -1,6 +1,7 @@
 .connection-row{display:flex;align-items:center;gap:10px;justify-content:flex-end;margin:-10px 0 18px;font-size:12px;color:var(--muted);flex-wrap:wrap;}
 .connection-dot{width:7px;height:7px;border-radius:50%;background:var(--gray);display:inline-block;}
 .connection-dot.online{background:var(--green);}
+.connection-dot.pending{background:#d69320;}
 .connection-dot.error{background:var(--red);}
 .connection-action{font-size:11px;padding:4px 8px;}
 #grp-resumen .year-grid .cargo-year-button{width:100%;border:0;border-radius:0;background:transparent;cursor:pointer;font-family:inherit;}

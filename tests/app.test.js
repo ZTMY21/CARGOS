@@ -12,6 +12,7 @@ import {applyExistenciasFolios,reportCargoCode} from '../src/existencias-data.js
 import {cargoYear,invoiceLocation,locationLabel,groupsForCodes} from '../src/cargo-details.js';
 import {cargoTotalsByYear,uniqueCargoDocuments} from '../src/cargo-year.js';
 import {annualCargoSummary} from '../src/annual-cargo-summary.js';
+import {annualSentProgress} from '../src/annual-cargo-presentation.js';
 import {cargoExpiryGroups,formatCargoDuration} from '../src/cargo-expiry.js';
 import {requestedIMBoxes,countRequestedCargos,summarizePreparedIm} from '../src/im-requests.js';
 import {summarizeShippedBoxes} from '../src/im-shipped-summary.js';
@@ -41,6 +42,7 @@ async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recov
     last_checked_at:'2026-10-17T03:09:17Z',
     last_result:{groups:276,pending_rows:1480,conflictos:0,cargos_nuevos:0,cargos_actualizados:0}};
   state.authCalls=[];state.signOuts=0;state.authOptions=null;state.exportCalls=[];state.searchCalls=[];state.previousCalls=0;state.now=now;
+  state.searchFailures=0;
   dom.window.URL.createObjectURL=()=> 'blob:test';dom.window.URL.revokeObjectURL=()=>{};
   dom.window.HTMLAnchorElement.prototype.click=function(){state.downloadName=this.download;};
   const client={
@@ -94,6 +96,7 @@ async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recov
   }
   if(enableSearch) FakeRepository.prototype.search=async(filters,offset,limit)=>{
     state.searchCalls.push({...filters});
+    if(state.searchFailures-->0)throw {code:'57014',message:'canceling statement due to statement timeout'};
     const found=filterDocuments(state.docs.map(docFromDb),state.reqs.map(reqFromDb),filters);
     const selected=found.slice(offset,offset+limit);
     return {rows:selected.map(row=>({...state.docs.find(d=>d.id===row.id)})),total:found.length,
@@ -104,7 +107,7 @@ async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recov
   state.intervals=[];
   context.setInterval=(callback,delay)=>{state.intervals.push({callback,delay});return scheduleInterval(callback,delay);};
   context.Date=class extends Date {constructor(...args){super(...(args.length?args:[state.now]));}static now(){return state.now;}};
-  Object.assign(context,{cargoTotalsByYear,uniqueCargoDocuments,annualCargoSummary,isSentIm,usesHistoricalImDecision,historicalShipmentDetails,HISTORICAL_IM_NOTE,cargoExpiryGroups,formatCargoDuration,limaDate,requestedIMBoxes,countRequestedCargos,summarizePreparedIm,summarizeShippedBoxes,summarizeCreatedCargos,renderImBarChart,renderCargoLineChart});
+  Object.assign(context,{cargoTotalsByYear,uniqueCargoDocuments,annualCargoSummary,annualSentProgress,isSentIm,usesHistoricalImDecision,historicalShipmentDetails,HISTORICAL_IM_NOTE,cargoExpiryGroups,formatCargoDuration,limaDate,requestedIMBoxes,countRequestedCargos,summarizePreparedIm,summarizeShippedBoxes,summarizeCreatedCargos,renderImBarChart,renderCargoLineChart});
   Object.assign(context,{
     requestCards,setupRequirements,requestReception,receptionStatus,attachBoxReception:()=>null,
     // Los módulos de interfaz externos no forman parte del test de autenticación.
@@ -144,7 +147,8 @@ test('un timeout al cargar datos conserva la sesión y recupera la sincronizaci�
   assert.equal(a.node('appShell').hidden,false);
   assert.match(a.node('connectionStatus').textContent,/Sincronización pendiente/);
   assert.equal(a.state.signOuts,0);
-  await new Promise(resolve=>setTimeout(resolve,1250));
+  for(let attempt=0;attempt<16 && a.node('connectionStatus').textContent!=='Conectado en líneaSincronizado';attempt++)
+    await new Promise(resolve=>setTimeout(resolve,150));
   assert.equal(a.node('connectionStatus').textContent,'Conectado en líneaSincronizado');
   assert.ok(a.state.snapshots>=2);
   assert.equal(a.state.signOuts,0);
@@ -851,6 +855,21 @@ test('top scrollbar stays synchronized with the retained bottom scrollbar',async
   a.node('buscar').value='NO-EXISTE-999';a.node('buscar').dispatchEvent(new a.dom.window.Event('input'));await flush();
   assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 1');
   assert.equal(a.state.searchCalls.length,0);
+  a.node('btnBuscar').click();await flush();
+  assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 0');
+  assert.match(a.node('tbody').textContent,/Sin registros/);
+ }finally{a.close();}
+});
+
+test('un timeout conserva resultados anteriores y el reintento muestra la consulta vigente',async()=>{
+ const a=await app({enableSearch:true});
+ try {
+  a.node('buscar').value='F-001';a.node('btnBuscar').click();await flush();
+  assert.match(a.node('tbody').textContent,/F-001/);
+  a.state.searchFailures=1;
+  a.node('buscar').value='NO-EXISTE-999';a.node('btnBuscar').click();await flush();
+  assert.match(a.node('conteoResultados').textContent,/Resultados de la búsqueda anterior/);
+  assert.match(a.node('tbody').textContent,/F-001/);
   a.node('btnBuscar').click();await flush();
   assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 0');
   assert.match(a.node('tbody').textContent,/Sin registros/);

@@ -61,6 +61,7 @@ let adminRequestStatus = null;
 let adminRequestsTimer = null, adminRequestsEpoch = 0;
 let adminEmailLinkReviewed = false;
 let dataReady = false, realtimeChannel = null, refreshTimer = null, refreshPromise = null;
+let realtimeRetryTimer = null, realtimeRetryCount = 0;
 let refreshRequested = false;
 let authGeneration = 0, currentUserId = null;
 let connectionRetryTimer = null, connectionRetryCount = 0;
@@ -80,6 +81,8 @@ const requestUI = setupRequirements(document.getElementById('req4Workspace'), {
   }
 });
 let queryResults = null, queryError = '', searchEpoch = 0, searchController = null;
+let searchInFlight = false, searchResultStale = false;
+let lastSuccessfulSearchFilters = null, lastSuccessfulSearchPage = 0;
 
 let currentPage = 0;
 let expiryGroups = {today:'', overdue:[], upcoming:[], unknown:[]};
@@ -146,32 +149,39 @@ async function fetchSearchResults(render=true) {
   // mismatches between the table, the counts, and paginated SQL results.
   // Only the Buscar button changes appliedFilters; changing the select does nothing.
   if(noOtherFilters) {
-    searchEpoch++;searchController?.abort();queryResults=null;queryError='';
+    searchEpoch++;searchController?.abort();queryResults=null;queryError='';searchResultStale=false;lastSuccessfulSearchFilters=null;
     if(render){renderDocs();setAvailability();}
     return;
   }
   // Cargo y Caja asignada son búsquedas locales rápidas sobre el snapshot
   // sincronizado, sin coincidencias accidentales con facturas ni RPC costosas.
   if(['solo-cargos','solo-cajas'].includes(appliedFilters.type)) {
-    searchEpoch++;searchController?.abort();queryResults=null;queryError='';
+    searchEpoch++;searchController?.abort();queryResults=null;queryError='';searchResultStale=false;lastSuccessfulSearchFilters=null;
     if(render){renderDocs();setAvailability();}
     return;
   }
   const epoch=++searchEpoch;
   searchController?.abort();searchController=new AbortController();
+  const controller=searchController;
+  searchInFlight=true;
   document.getElementById('conteoResultados').textContent='Buscando…';
   try {
-    const result=await repository.search(appliedFilters,currentPage*PAGE_SIZE,PAGE_SIZE,searchController.signal);
+    const result=await repository.search(appliedFilters,currentPage*PAGE_SIZE,PAGE_SIZE,controller.signal);
     if(epoch!==searchEpoch)return;
-    queryResults={...result,rows:result.rows.map(docFromDb).map(applyConditioningToDoc)};queryError='';
+    queryResults={...result,rows:result.rows.map(docFromDb).map(applyConditioningToDoc)};
+    queryError='';searchResultStale=false;
+    lastSuccessfulSearchFilters={...appliedFilters};lastSuccessfulSearchPage=currentPage;
     if(render) {renderDocs();setAvailability();}
   } catch(error) {
-    if(epoch!==searchEpoch||searchController.signal.aborted)return;
+    if(epoch!==searchEpoch||controller.signal.aborted)return;
     queryError=error?.code==='57014'
-      ? 'La búsqueda demoró demasiado. Prueba con un código más completo y pulsa Buscar otra vez.'
+      ? 'La búsqueda tardó demasiado en el servidor. Pulsa Buscar para reintentar.'
       : 'No se pudo completar la búsqueda. Revisa tu conexión y vuelve a pulsar Buscar.';
-    queryResults={rows:[],total:0,folios:0};
+    searchResultStale=!!queryResults;
+    if(!queryResults)queryResults={rows:[],total:0,folios:0};
     if(render)renderDocs();
+  } finally {
+    if(epoch===searchEpoch)searchInFlight=false;
   }
 }
 function message(id, value, error = false) {
@@ -390,7 +400,7 @@ async function refreshData() {
       const previousDocs = queryResults ? new Map(docs.map(d=>[d.id,d])) : null;
       await loadDocs(snapshot);
       // Mantener actualizada una búsqueda ya aplicada cuando se sincroniza su envío.
-      if (previousDocs && docs.some(d=>{
+      if (previousDocs && !searchInFlight && docs.some(d=>{
         const previous = previousDocs.get(d.id);
         return previous && (d.imHistoricalDecision !== previous.imHistoricalDecision
           || d.imLiveCodigoCaja !== previous.imLiveCodigoCaja
@@ -419,8 +429,9 @@ async function refreshData() {
       populateCajaAsignadaOptions(selected);
       dataReady = true;
       resetConnectionRetry();
-      if (channelReady) setStatus('Conectado en línea — Sincronizado', 'online');
-      else setStatus('Datos actualizados — Conectando en tiempo real');
+      if (refreshRequested || mutationBusy) setStatus('Conectado — Actualizando información', 'pending');
+      else if (channelReady) setStatus('Conectado en línea — Sincronizado', 'online');
+      else setStatus('Reconectando automáticamente', 'pending');
       setAvailability();
     } while (refreshRequested && currentUserId);
   })();
@@ -432,7 +443,8 @@ function scheduleRefresh() {
   refreshTimer = setTimeout(async () => {
     try { await refreshData(); }
     catch (error) {
-      setStatus(`Sincronización pendiente: ${readableError(error)}`, 'error');
+      setStatus(`Sincronización pendiente: ${readableError(error)}`,
+        navigator.onLine && transientConnectionError(error) ? 'pending' : 'error');
       if (transientConnectionError(error)) scheduleConnectionRetry();
     }
   }, 200);
@@ -441,18 +453,21 @@ async function runMutation(button, action, messageId = 'msgGuardado') {
   if (!appReady || !isAdmin || mutationBusy) return;
   if (isPreview) { alert('Esta es una vista previa. No se guardarán cambios hasta tu visto bueno.'); return; }
   mutationBusy = true;
+  let savedAndRefreshed = false;
   setAvailability();
   if (button) button.disabled = true;
   setStatus('Guardando en línea…');
   try {
     await action();
-    try { await refreshData(); }
+    try { await refreshData(); savedAndRefreshed = true; }
     catch { dataReady = false; setStatus('Guardado en línea — Actualización pendiente', 'error'); }
   } catch (error) {
     message(messageId, readableError(error), true);
     setStatus('No se pudo guardar — Revisa el mensaje del formulario', 'error');
   } finally {
     mutationBusy = false;
+    if (savedAndRefreshed && channelReady && !refreshRequested)
+      setStatus('Conectado en línea — Sincronizado', 'online');
     setAvailability();
   }
 }
@@ -1011,10 +1026,11 @@ function renderMonthlyCargoStats(){
 function updateExistenciasCount(){
   const total=queryResults?.total??lastFiltered.length;
   document.getElementById('conteoResultados').textContent=queryError
-    || `Total de cargos: ${fmtNum(total)}`;
+    ? `${searchResultStale ? `Resultados de la búsqueda anterior (${lastSuccessfulSearchFilters?.query||'filtros anteriores'}). ` : ''}${queryError}`
+    : `Total de cargos: ${fmtNum(total)}`;
 }
 function renderDocs(){
-  const filters=appliedFilters;
+  const filters=searchResultStale && lastSuccessfulSearchFilters ? lastSuccessfulSearchFilters : appliedFilters;
   const search=filters.query;
   const enriched = docs.map(d => ({...d, ...computeDocEstado(d)}));
   const ranked = [...enriched].sort((a,b)=>Number(isSentInSummary(b))-Number(isSentInSummary(a)));
@@ -1253,7 +1269,8 @@ function renderDocs(){
     existingLocationHead.remove();
   }
   updateExistenciasCount();
-  document.getElementById('paginaActual').textContent=`Página ${currentPage+1} de ${Math.max(1,Math.ceil(total/PAGE_SIZE))}`;
+  const displayPage=searchResultStale?lastSuccessfulSearchPage:currentPage;
+  document.getElementById('paginaActual').textContent=`Página ${displayPage+1} de ${Math.max(1,Math.ceil(total/PAGE_SIZE))}`;
   if(!queryResults)filtered=filtered.slice(currentPage*PAGE_SIZE,(currentPage+1)*PAGE_SIZE);
 
   const hasHistorical=filtered.some(d=>d.estado==='Histórico');
@@ -1860,21 +1877,31 @@ document.getElementById('btnLimpiarFiltros').addEventListener('click',()=>{
  ['filtroEstado','filtroTipo','filtroUbicacion','filtroAnio','filtroFactura'].forEach(id=>document.getElementById(id).value='');
  // Reset the local listing without launching a search request.
  appliedFilters=currentFilters();currentPage=0;searchEpoch++;searchController?.abort();
- queryResults=null;queryError='';renderDocs();setAvailability();
+ queryResults=null;queryError='';searchResultStale=false;lastSuccessfulSearchFilters=null;renderDocs();setAvailability();
 });
 document.getElementById('btnPaginaAnterior').addEventListener('click',()=>{if(currentPage>0){currentPage--;fetchSearchResults();}});
 document.getElementById('btnPaginaSiguiente').addEventListener('click',()=>{currentPage++;fetchSearchResults();});
 
 async function subscribeRealtime() {
+  clearTimeout(realtimeRetryTimer);realtimeRetryTimer=null;
   if (realtimeChannel) await supabase.removeChannel(realtimeChannel);
   channelReady = false;
-  realtimeChannel = supabase.channel('kardex-santa-anita')
-    .on('postgres_changes', {event:'*',schema:'public',table:'kardex_eventos'}, scheduleRefresh)
+  const channel = supabase.channel('kardex-santa-anita');
+  realtimeChannel = channel;
+  channel.on('postgres_changes', {event:'*',schema:'public',table:'kardex_eventos'}, scheduleRefresh)
     .subscribe(status => {
+      if (realtimeChannel !== channel) return;
       channelReady = status === 'SUBSCRIBED';
-      if (channelReady) scheduleRefresh();
+      if (channelReady) {realtimeRetryCount=0;scheduleRefresh();}
       else if (['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status)) {
-        setStatus('Conexión en tiempo real interrumpida — Reconectando', 'error');
+        setStatus('Reconectando automáticamente', navigator.onLine?'pending':'error');
+        if (currentUserId && navigator.onLine && !realtimeRetryTimer) {
+          const delay=Math.min(30000,1000*2**Math.min(realtimeRetryCount++,5));
+          realtimeRetryTimer=setTimeout(()=>{
+            realtimeRetryTimer=null;
+            if(currentUserId && navigator.onLine)void subscribeRealtime();
+          },delay);
+        }
       }
     });
 }
@@ -1943,6 +1970,7 @@ async function handleSession(session) {
   }
   if (!user) {
     resetConnectionRetry();
+    clearTimeout(realtimeRetryTimer);realtimeRetryTimer=null;realtimeRetryCount=0;
     clearInterval(adminRequestsTimer);adminRequestsTimer=null;adminRequestsEpoch++;setAdminRequestBadge(null);
     document.getElementById('adminRequestsPanel').hidden=true;
     showAuthPage(true);
@@ -1953,7 +1981,7 @@ async function handleSession(session) {
     activeWorkspaceTab='resumen';
     clearTimeout(refreshTimer);
     if (realtimeChannel) { await supabase.removeChannel(realtimeChannel); realtimeChannel = null; }
-    queryResults=null;queryError='';searchController?.abort();currentPage=0;
+    queryResults=null;queryError='';searchResultStale=false;lastSuccessfulSearchFilters=null;searchController?.abort();currentPage=0;
     reqs = []; docs = []; conditioningBatches=new Map(); preparedImSummary=null; ++preparedImSummaryEpoch;
     monthlyShippedSummary=null;monthlyShippedError=''; ++monthlyShippedFetchEpoch;
     requestedIMRows=[];requestedIMData=[];requestedIMLoaded=false;requestedIMError=''; ++requestedIMFetchEpoch;
