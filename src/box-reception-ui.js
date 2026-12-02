@@ -184,7 +184,6 @@ export function attachBoxReception({repository,refresh,live=false,getRequests=()
   el('boxReceptionModeLabel').hidden=false;
   return {
     activate(){
-      if(active)return;
       active=true;documentMode=false;
       void load();
       clearInterval(poll);poll=setInterval(()=>{
