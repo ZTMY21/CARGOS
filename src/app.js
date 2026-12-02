@@ -344,7 +344,8 @@ function readableError(error) {
 }
 function transientConnectionError(error) {
   return error?.code === '57014' || error?.code === 'PGRST000' ||
-    error?.code === 'PGRST001' || [502,503,504].includes(Number(error?.status)) ||
+    error?.code === 'PGRST001' || error?.code === 'PGRST003' ||
+    [502,503,504].includes(Number(error?.status)) ||
     error instanceof TypeError || /fetch failed|failed to fetch|networkerror/i.test(error?.message||'');
 }
 function resetConnectionRetry() {
