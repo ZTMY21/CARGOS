@@ -433,7 +433,8 @@ CREATE OR REPLACE VIEW public.kardex_documentos_resumen AS  SELECT d.id,
                   WHERE am.origen = 'nueva'::text AND am.clave = private.acond_clave(l.codigo_caja) AND am.documentos_ids[idx.pos] = d.id AND private.acond_cargo_clave(am.cargos[idx.pos]) = private.acond_cargo_clave(l.codigo_cargo))))
           ORDER BY (l.fecha_envio IS NULL) DESC, l.updated_at DESC
          LIMIT 1) live ON true;
-ALTER FUNCTION public.kardex_search(text,text,text,text,text,boolean,integer,integer) SET enable_nestloop TO 'on';
+-- Keep the original planner setting. Enabling nestloop regressed hosted Free benchmark.
+ALTER FUNCTION public.kardex_search(text,text,text,text,text,boolean,integer,integer) SET enable_nestloop TO 'off';
 ANALYZE public.im_envios_cargos_live;
 SELECT pg_temp.run_cases('after');
 SELECT c.id,c.q,b.payload->>'total' AS total,round(b.elapsed_ms,2) AS before_ms,round(a.elapsed_ms,2) AS after_ms,b.payload=a.payload AS identical
