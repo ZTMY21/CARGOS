@@ -1,0 +1,33 @@
+name: Banco aislado SQL Existencias
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'db/proposals/bench-existencias-postgres17.sql'
+      - '.github/workflows/existencias-sql-bench.yml'
+permissions:
+  contents: read
+jobs:
+  sql-bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-local-only
+          POSTGRES_DB: kardex_bench
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Comparar respuestas y latencia SQL con datos sintéticos
+        run: |
+          docker exec -i ${{ job.services.postgres.id }} psql -X -v ON_ERROR_STOP=1 -U postgres -d kardex_bench < db/proposals/bench-existencias-postgres17.sql
