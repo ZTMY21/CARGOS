@@ -31,3 +31,7 @@ jobs:
       - name: Comparar respuestas y latencia SQL con datos sintéticos
         run: |
           docker exec -i ${{ job.services.postgres.id }} psql -X -v ON_ERROR_STOP=1 -U postgres -d kardex_bench < db/proposals/bench-existencias-postgres17.sql
+      - name: Concurrencia real de 5 clientes en PostgreSQL desechable
+        run: |
+          printf "%s\n" "SELECT public.kardex_search('022694','','','','',false,0,100)->>'total';" | docker exec -i ${{ job.services.postgres.id }} sh -c 'cat > /tmp/bench-search.sql'
+          docker exec ${{ job.services.postgres.id }} pgbench -U postgres -d kardex_bench -n -c 5 -j 2 -t 3 -f /tmp/bench-search.sql
