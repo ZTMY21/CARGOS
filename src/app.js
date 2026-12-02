@@ -172,7 +172,29 @@ async function fetchSearchResults(render=true, bypassCache=false) {
   try {
     const cached=!bypassCache && channelReady && dataReady && navigator.onLine && !refreshPromise && !refreshRequested && !refreshTimer && !mutationBusy ? searchCache.get(key):null;
     const useCache=cached && Date.now()-cached.at<SEARCH_CACHE_TTL;
-    const result=useCache?cached.result:await repository.search(filters,page*PAGE_SIZE,PAGE_SIZE,controller.signal);
+    let result;
+    if(useCache)result=cached.result;
+    else {
+      // A single click must recover from a transient read failure. Do not retry
+      // writes or permission errors, and never publish a cancelled search.
+      for(let attempt=0;;attempt++){
+        try {
+          result=await repository.search(filters,page*PAGE_SIZE,PAGE_SIZE,controller.signal);
+          break;
+        } catch(error) {
+          if(!render || attempt>=1 || !navigator.onLine || controller.signal.aborted ||
+             epoch!==searchEpoch || userId!==currentUserId || !transientConnectionError(error))throw error;
+          invalidateSearchCache();
+          document.getElementById('conteoResultados').textContent='Buscando… Recuperando consulta automáticamente.';
+          await new Promise(resolve=>{
+            const done=()=>{clearTimeout(timer);controller.signal.removeEventListener('abort',done);resolve();};
+            const timer=setTimeout(done,400);
+            controller.signal.addEventListener('abort',done,{once:true});
+          });
+          if(controller.signal.aborted||epoch!==searchEpoch||userId!==currentUserId) return;
+        }
+      }
+    }
     if(epoch!==searchEpoch||userId!==currentUserId||controller.signal.aborted)return;
     if(!useCache && version===searchCacheVersion && channelReady && dataReady && navigator.onLine && !refreshPromise && !refreshRequested && !refreshTimer && !mutationBusy && result.rows.every(row=>!row.error_ubicacion)){
       if(searchCache.size>=SEARCH_CACHE_MAX)searchCache.delete(searchCache.keys().next().value);
@@ -184,7 +206,7 @@ async function fetchSearchResults(render=true, bypassCache=false) {
   } catch(error) {
     if(epoch!==searchEpoch||userId!==currentUserId||controller.signal.aborted)return;
     queryError=error?.code==='57014'
-      ? 'La búsqueda tardó demasiado en el servidor. Pulsa Buscar para reintentar.'
+      ? 'La búsqueda sigue demorando después de reintentar automáticamente. Pulsa Buscar para volver a consultar.'
       : 'No se pudo completar la búsqueda. Revisa tu conexión y vuelve a pulsar Buscar.';
     searchResultStale=!!lastSuccessfulSearchFilters && !!queryResults;
     if(!searchResultStale)queryResults={rows:[],total:0,folios:0};
@@ -465,7 +487,7 @@ function scheduleRefresh() {
     if(!userId||userId!==currentUserId||!navigator.onLine){refreshQueuedAt=0;return;}
     // Diferir brevemente solo las consultas automáticas. Un guardado o refresco
     // explícito conserva su recorrido. No posponer una actualización sin límite.
-    if(searchInFlight&&!mutationBusy&&Date.now()-refreshQueuedAt<5000){refreshTimer=setTimeout(run,500);return;}
+    if(searchInFlight&&!mutationBusy&&Date.now()-refreshQueuedAt<18000){refreshTimer=setTimeout(run,500);return;}
     refreshQueuedAt=0;
     try { await refreshData(); }
     catch (error) {
