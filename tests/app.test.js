@@ -891,18 +891,55 @@ test('limpiar filtros invalida una respuesta de búsqueda tardía',async()=>{
  }finally{release?.();a.close();}
 });
 
-test('un timeout conserva resultados anteriores y el reintento muestra la consulta vigente',async()=>{
+test('un timeout conserva resultados anteriores y recupera la consulta sin segundo clic',async()=>{
  const a=await app({enableSearch:true});
  try {
   a.node('buscar').value='F-001';a.node('btnBuscar').click();await flush();
   assert.match(a.node('tbody').textContent,/F-001/);
   a.state.searchFailures=1;
+  const before=a.state.searchCalls.length;
   a.node('buscar').value='NO-EXISTE-999';a.node('btnBuscar').click();await flush();
-  assert.match(a.node('conteoResultados').textContent,/Resultados de la búsqueda anterior/);
+  assert.match(a.node('conteoResultados').textContent,/Recuperando consulta automáticamente/);
   assert.match(a.node('tbody').textContent,/F-001/);
-  a.node('btnBuscar').click();await flush();
+  await new Promise(resolve=>setTimeout(resolve,500));await flush();
+  assert.equal(a.state.searchCalls.length,before+2);
   assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 0');
   assert.match(a.node('tbody').textContent,/Sin registros/);
+ }finally{a.close();}
+});
+
+test('la primera búsqueda de una factura se recupera sola tras un timeout',async()=>{
+ const a=await app({enableSearch:true});
+ try {
+  a.state.searchFailures=1;
+  a.node('buscar').value='F-001';a.node('btnBuscar').click();await flush();
+  await new Promise(resolve=>setTimeout(resolve,500));await flush();
+  assert.equal(a.state.searchCalls.length,2);
+  assert.match(a.node('tbody').textContent,/F-001/);
+  assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 1');
+ }finally{a.close();}
+});
+
+test('dos timeouts detienen el reintento y no muestran cero como búsqueda válida',async()=>{
+ const a=await app({enableSearch:true});
+ try {
+  a.state.searchFailures=2;
+  a.node('buscar').value='F-001';a.node('btnBuscar').click();await flush();
+  await new Promise(resolve=>setTimeout(resolve,500));await flush();
+  assert.equal(a.state.searchCalls.length,2);
+  assert.match(a.node('conteoResultados').textContent,/después de reintentar automáticamente/);
+ }finally{a.close();}
+});
+
+test('limpiar filtros durante la recuperación impide reintento tardío',async()=>{
+ const a=await app({enableSearch:true});
+ try {
+  a.state.searchFailures=1;
+  a.node('buscar').value='F-001';a.node('btnBuscar').click();await flush();
+  a.node('btnLimpiarFiltros').click();await flush();
+  await new Promise(resolve=>setTimeout(resolve,500));await flush();
+  assert.equal(a.state.searchCalls.length,1);
+  assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 1');
  }finally{a.close();}
 });
 
