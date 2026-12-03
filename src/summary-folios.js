@@ -10,3 +10,17 @@ export function persistedFolioTotal(rows){
   }
   return total;
 }
+
+// Misma regla que el índice del maestro: sumar páginas válidas;
+// si ninguna fila contiene páginas válidas, usar el número de filas.
+export function foliosForImportedRows(rows){
+  if(!Array.isArray(rows)||!rows.length)throw Error('FILAS_INVALIDAS');
+  let total=0,withPages=0;
+  for(const row of rows){
+    const raw=String(row[6]??'').trim(), pages=Number(raw);
+    if(raw&&Number.isSafeInteger(pages)&&pages>=0){total+=pages;withPages++;}
+  }
+  const result=withPages?total:rows.length;
+  if(!Number.isSafeInteger(result)||result>2147483647)throw Error('FOLIOS_INVALIDOS');
+  return result;
+}
