@@ -17,8 +17,8 @@ import { createClient } from '@supabase/supabase-js';
 import { computeReqEstado as reqEstado, computeDocEstado as docEstado, fmtDate, escapeHtml, limaDate, validDate, isSentIm, usesHistoricalImDecision, historicalShipmentDetails, HISTORICAL_IM_NOTE } from './rules.js';
 import { KardexRepository, reqFromDb, docFromDb } from './repository.js';
 import { buildCargoWorkbook } from './excel-api.js';
-import { loadExistenciasFolios, prepareExistenciasExport } from './existencias-export.js';
-import { reportCargoCode } from './existencias-data.js';
+import { prepareExistenciasExport } from './existencias-export.js';
+import { persistedFolioTotal } from './summary-folios.js';
 import { highlightMatch, filterDocuments, filterRequirements, invoiceSearchPresentation, assignedBoxCode, physicalBoxKey } from './search.js';
 import './connection.css';
 import { cargoYear, locationLabel, groupsForCodes } from './cargo-details.js';
@@ -326,7 +326,7 @@ function selectWorkspaceTab(tab,focus=false) {
     || (tab==='solicitudes'?document.getElementById('btnTopAdminRequests'):null))?.focus();
   if(tab==='solicitudes')void refreshAdminRequests();
   if(receptionEnabled && (tab==='resumen'||tab==='requerimientos'))refreshWhenStale();
-  if(tab==='resumen'){void refreshAdminIndicators();if(isAdmin&&(!resumenFolioSnapshot||resumenFolioSnapshot.generation!==authGeneration))void loadSummaryFolioMetadata();}
+  if(tab==='resumen')void refreshAdminIndicators();
 }
 document.getElementById('btnTopAdminRequests').addEventListener('click',()=>{
   if(!appReady||!isAdmin)return;
@@ -479,8 +479,6 @@ async function refreshData() {
       }
       populateYearOptions();
       renderReqs(); renderDocs();
-      if(isAdmin&&activeWorkspaceTab==='resumen')loadSummaryFolioMetadata();
-      else if(isAdmin)resumenFolioSnapshot=null;
       lastIndicatorRefreshAt=0;
       if(isAdmin) {
         if (document.getElementById('preparedImSheet').open) void reloadPreparedImDetail();
@@ -562,9 +560,6 @@ let editingReqVersion = null;
 
 let docs = [];
 // Datos de consulta usados únicamente por los KPI de Resumen.
-let resumenFolioSnapshot = null;
-let resumenFolioLoading = false;
-let resumenFolioRefreshRequested = false;
 let resumenSummaryDocs = [];
 let resumenLastSentDocs = [];
 let resumenLastPendingDocs = [];
@@ -580,19 +575,8 @@ function isSentInSummary(doc){
 }
 function foliosResumenTexto(rows){
   if(!rows.length)return '— folios';
-  if(resumenFolioSnapshot?.generation!==authGeneration)return 'calculando folios';
-  if(!resumenFolioSnapshot.byDoc)return 'folios sin verificar';
-  let total=0;
-  for(const doc of rows){
-    const indexed=resumenFolioSnapshot.byDoc.get(doc.id);
-    if(!indexed||indexed.updatedAt!==doc.updatedAt)return 'calculando folios';
-    for(const cargo of doc.cargos){
-      const value=indexed.foliosPorCargo[reportCargoCode(cargo)];
-      if(!Number.isFinite(value))return 'calculando folios';
-      total+=value;
-    }
-  }
-  return total>0 ? fmtNum(total)+' folios' : '— folios';
+  const total=persistedFolioTotal(rows);
+  return total===null ? 'folios sin verificar' : fmtNum(total)+' folios';
 }
 function updateSummaryFolioLabels(){
   for(const [id,rows] of [
@@ -605,27 +589,6 @@ function updateSummaryFolioLabels(){
     const node=document.getElementById(id);
     if(node)node.textContent=' ('+foliosResumenTexto(rows)+')';
   }
-}
-async function loadSummaryFolioMetadata(){
-  if(!isAdmin||!currentUserId)return;
-  resumenFolioRefreshRequested=true;
-  if(resumenFolioLoading)return;
-  resumenFolioLoading=true;
-  try{
-    while(resumenFolioRefreshRequested&&isAdmin&&currentUserId){
-      resumenFolioRefreshRequested=false;
-      const generation=authGeneration;
-      try{
-        const rows=await loadExistenciasFolios(repository,docs);
-        if(generation!==authGeneration||!isAdmin)continue;
-        resumenFolioSnapshot={generation,byDoc:new Map(rows.map(doc=>[doc.id,doc]))};
-      }catch{
-        if(generation!==authGeneration||!isAdmin)continue;
-        resumenFolioSnapshot={generation,byDoc:null};
-      }
-      updateSummaryFolioLabels();
-    }
-  }finally{resumenFolioLoading=false;}
 }
 let editingDocId = null;
 let editingDocVersion = null;
@@ -1215,17 +1178,17 @@ function renderDocs(){
     <div class="kpis summary-primary" aria-label="Estado de todos los cargos">
       <div class="kpi kpi-color kpi-summary-total">
         <div class="l">Total de Cargos</div>
-        <div class="n">${fmtNum(totalCargos)}<span class="folios-inline" id="summaryTotalFolios" title="Páginas registradas en Google Drive y datos históricos. Si faltan páginas, se usa la cantidad de registros como referencia."> (${foliosResumenTexto(resumenSummaryDocs)})</span></div>
+        <div class="n">${fmtNum(totalCargos)}<span class="folios-inline" id="summaryTotalFolios" title="Folios verificados y almacenados por cargo en Supabase."> (${foliosResumenTexto(resumenSummaryDocs)})</span></div>
         <div class="pct-txt">${pct(totalCargos,totalCargos)}</div>
       </div>
       <div class="kpi kpi-color kpi-summary-sent">
         <div class="l">Enviado Iron Mountain</div>
-        <div class="n">${fmtNum(cargosEnviados)}<span class="folios-inline" id="summarySentSource" title="Páginas registradas en Google Drive y datos históricos. Si faltan páginas, se usa la cantidad de registros como referencia."> (${foliosResumenTexto(resumenLastSentDocs)})</span></div>
+        <div class="n">${fmtNum(cargosEnviados)}<span class="folios-inline" id="summarySentSource" title="Folios verificados y almacenados por cargo en Supabase."> (${foliosResumenTexto(resumenLastSentDocs)})</span></div>
         <div class="pct-txt">${pct(cargosEnviados,totalCargos)}</div>
       </div>
       <div class="kpi kpi-color kpi-summary-pending">
         <div class="l">Pendiente de Envío a IM</div>
-        <div class="n">${fmtNum(baseAlerta)}<span class="folios-inline" id="summaryPendingFolios" title="Páginas registradas en Google Drive y datos históricos. Si faltan páginas, se usa la cantidad de registros como referencia."> (${foliosResumenTexto(resumenLastPendingDocs)})</span></div>
+        <div class="n">${fmtNum(baseAlerta)}<span class="folios-inline" id="summaryPendingFolios" title="Folios verificados y almacenados por cargo en Supabase."> (${foliosResumenTexto(resumenLastPendingDocs)})</span></div>
         <div class="pct-txt">${pct(baseAlerta,totalCargos)}</div>
       </div>
     </div>
@@ -1234,12 +1197,12 @@ function renderDocs(){
       <div class="kpis" aria-label="Alertas de cargos pendientes">
         <div class="kpi kpi-color kpi-summary-expiring">
           <div class="expiry-card-heading"><div class="l">Cargos por Vencer</div><button id="btnCargosPorVencer" type="button" class="expiry-detail-button" data-expiry="upcoming" aria-label="Ver detalle de cargos por vencer" aria-haspopup="dialog" aria-controls="cargoExpirySheet">Ver detalle</button></div>
-          <div class="n">${fmtNum(cargosPorVencer)}<span class="folios-inline" id="summaryUpcomingFolios" title="Páginas registradas en Google Drive y datos históricos. Si faltan páginas, se usa la cantidad de registros como referencia."> (${foliosResumenTexto(grupoPorVencer)})</span></div>
+          <div class="n">${fmtNum(cargosPorVencer)}<span class="folios-inline" id="summaryUpcomingFolios" title="Folios verificados y almacenados por cargo en Supabase."> (${foliosResumenTexto(grupoPorVencer)})</span></div>
           <div class="pct-txt">${pct(cargosPorVencer,baseAlerta)}</div>
         </div>
         <div class="kpi kpi-color kpi-summary-overdue">
           <div class="expiry-card-heading"><div class="l">Cargos Vencidos</div><button id="btnCargosVencidos" type="button" class="expiry-detail-button" data-expiry="overdue" aria-label="Ver detalle de cargos vencidos" aria-haspopup="dialog" aria-controls="cargoExpirySheet">Ver detalle</button></div>
-          <div class="n">${fmtNum(cargosVencidos)}<span class="folios-inline" id="summaryOverdueFolios" title="Páginas registradas en Google Drive y datos históricos. Si faltan páginas, se usa la cantidad de registros como referencia."> (${foliosResumenTexto(grupoVencidos)})</span></div>
+          <div class="n">${fmtNum(cargosVencidos)}<span class="folios-inline" id="summaryOverdueFolios" title="Folios verificados y almacenados por cargo en Supabase."> (${foliosResumenTexto(grupoVencidos)})</span></div>
           <div class="pct-txt">${pct(cargosVencidos,baseAlerta)}</div>
         </div>
       </div>
