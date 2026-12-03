@@ -4,6 +4,7 @@ import {authorize} from '../server/archive/repository.js';
 import {DriveClient} from '../server/archive/drive-client.js';
 import {MASTERS,inspectMaster,appendMasterCargo,replaceLastMasterCargo,cargoFingerprint} from '../server/cargo-excel-book.js';
 import {validateScanRows,normalizeInvoice} from '../src/scan-rows.js';
+import {foliosForImportedRows} from '../src/summary-folios.js';
 
 // Un archivo de entrada de 500 MB NUNCA se envía a Vercel: solo llegan las filas nuevas.
 export const config={maxDuration:60};
@@ -67,7 +68,7 @@ export function createCargoExcelHandler({env=process.env,fetcher=fetch}={}){
         if(!response.ok){
           const detail=await response.json().catch(()=>({}));
           console.error(JSON.stringify({event:'excel_rpc_failed',name,status:response.status,code:detail.code||'unknown'}));
-          throw new ArchiveError(name==='kardex_excel_finalizar'
+          throw new ArchiveError(name==='kardex_excel_finalizar_con_folios'
             ?'NO_SE_PUDO_FINALIZAR_INDICE_KARDEX':'VERIFICACION_DE_CARGA_NO_REGISTRADA',503);
         }
         return response.json();
@@ -225,9 +226,9 @@ export function createCargoExcelHandler({env=process.env,fetcher=fetch}={}){
         if(!groups[code])groups[code]=[];
         if(!groups[code].includes(group))groups[code].push(group);
       }
-      const indexed=await rpc('kardex_excel_finalizar',{
+      const indexed=await rpc('kardex_excel_finalizar_con_folios',{
         p_anio:2026,p_cargo:String(cargo),p_fecha:date,p_filas:rows.length,
-        p_grupos_por_codigo:groups
+        p_grupos_por_codigo:groups,p_folios:foliosForImportedRows(rows)
       });
       return output(res,200,{cargo,verified:true,indexed:true,saved:rows.length,codes,
         documentId:indexed.documento_id||indexed.id||null,

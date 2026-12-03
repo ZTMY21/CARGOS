@@ -9,6 +9,7 @@ import {reqFromDb,docFromDb,KardexRepository} from '../src/repository.js';
 import {buildWorkbook,parseWorkbook} from '../src/excel.js';
 import {highlightMatch,normalizeSearch,filterDocuments,filterRequirements,invoiceSearchPresentation,assignedBoxCode,physicalBoxKey} from '../src/search.js';
 import {applyExistenciasFolios,reportCargoCode} from '../src/existencias-data.js';
+import {persistedFolioTotal} from '../src/summary-folios.js';
 import {cargoYear,invoiceLocation,locationLabel,groupsForCodes} from '../src/cargo-details.js';
 import {cargoTotalsByYear,uniqueCargoDocuments} from '../src/cargo-year.js';
 import {annualCargoSummary} from '../src/annual-cargo-summary.js';
@@ -108,7 +109,7 @@ async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recov
   state.intervals=[];
   context.setInterval=(callback,delay)=>{state.intervals.push({callback,delay});return scheduleInterval(callback,delay);};
   context.Date=class extends Date {constructor(...args){super(...(args.length?args:[state.now]));}static now(){return state.now;}};
-  Object.assign(context,{cargoTotalsByYear,uniqueCargoDocuments,annualCargoSummary,annualSentProgress,isSentIm,usesHistoricalImDecision,historicalShipmentDetails,HISTORICAL_IM_NOTE,cargoExpiryGroups,formatCargoDuration,limaDate,requestedIMBoxes,countRequestedCargos,summarizePreparedIm,summarizeShippedBoxes,summarizeCreatedCargos,renderImBarChart,renderCargoLineChart});
+  Object.assign(context,{persistedFolioTotal,cargoTotalsByYear,uniqueCargoDocuments,annualCargoSummary,annualSentProgress,isSentIm,usesHistoricalImDecision,historicalShipmentDetails,HISTORICAL_IM_NOTE,cargoExpiryGroups,formatCargoDuration,limaDate,requestedIMBoxes,countRequestedCargos,summarizePreparedIm,summarizeShippedBoxes,summarizeCreatedCargos,renderImBarChart,renderCargoLineChart});
   Object.assign(context,{
     requestCards,setupRequirements,requestReception,receptionStatus,attachBoxReception:()=>null,
     // Los módulos de interfaz externos no forman parte del test de autenticación.
@@ -1169,7 +1170,7 @@ test('Resumen presenta un único formato de folios para los tres indicadores',as
   try{
     const sent=missing.node('resumenTablas').querySelector('.kpi-summary-sent');
     await flush();
-    assert.match(sent.querySelector('.n').textContent,/— folios/);
+    assert.match(sent.querySelector('.n').textContent,/folios sin verificar/);
     assert.doesNotMatch(sent.querySelector('.n').textContent,/\(0 folios\)/);
     assert.equal(sent.querySelector('.pct-txt').textContent,'100%');
   }finally{missing.close();}
@@ -1180,7 +1181,7 @@ test('Resumen presenta un único formato de folios para los tres indicadores',as
   try {
     const sent=withOneKnown.node('resumenTablas').querySelector('.kpi-summary-sent');
     await flush();
-    assert.match(sent.querySelector('.folios-inline').textContent,/18 folios/);
+    assert.match(sent.querySelector('.folios-inline').textContent,/folios sin verificar/);
     assert.doesNotMatch(sent.querySelector('.folios-inline').textContent,/folios sin registrar|0 folios/);
     assert.equal(sent.querySelector('.pct-txt').textContent,'100%');
   }finally{withOneKnown.close();}
@@ -1220,19 +1221,19 @@ test('Resumen suma el mismo respaldo histórico en total, enviados y pendientes 
     fecha_origen:'2024-01-01',anio_origen:2024,periodo:'2024-01-01',
     hoja_origen:'Cargos enviados 2024',
     estado_origen:'La hoja de origen declara cargos enviados',
-    im_historical_decision:'historico',caja_asignada:null,folios:null
+    im_historical_decision:'historico',caja_asignada:null,folios:100
   };
   const oldPending={
     ...docRow,id:randomUUID(),kardex:'SA-99002',cargos:['8800'],
     fecha_origen:'2025-01-01',anio_origen:2025,periodo:'2025-01-01',
     hoja_origen:'Cargos enviados 2025',
-    estado_origen:'',caja_asignada:null,folios:null
+    estado_origen:'',caja_asignada:null,folios:300
   };
   const currentPending={
     ...docRow,id:randomUUID(),kardex:'SA-99003',cargos:['9900'],
     fecha_origen:'2026-10-01',anio_origen:2026,periodo:'2026-10-01',
     hoja_origen:'CARGOS NUEVOS 2026',
-    caja_asignada:null,folios:35
+    caja_asignada:null,folios:70
   };
   const a=await app({
     initialDocs:[sent,oldPending,currentPending],driveFolios:{'2026:9900':70},
@@ -1261,10 +1262,10 @@ test('Resumen suma el mismo respaldo histórico en total, enviados y pendientes 
     a.state.driveFolios['2026:9900']=85;
     a.dom.window.dispatchEvent(new a.dom.window.Event('focus'));
     await new Promise(resolve=>setTimeout(resolve,250));
-    assert.equal(a.node('summaryTotalFolios').textContent.trim(),'(485 folios)');
+    assert.equal(a.node('summaryTotalFolios').textContent.trim(),'(470 folios)');
     assert.equal(a.node('conteoResultados').textContent,'Total de cargos: 3');
-    assert.equal(a.node('summaryPendingFolios').textContent.trim(),'(385 folios)');
-    assert.equal(a.node('summaryUpcomingFolios').textContent.trim(),'(85 folios)');
+    assert.equal(a.node('summaryPendingFolios').textContent.trim(),'(370 folios)');
+    assert.equal(a.node('summaryUpcomingFolios').textContent.trim(),'(70 folios)');
   }finally{a.close();}
 });
 
