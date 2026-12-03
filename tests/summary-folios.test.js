@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {persistedFolioTotal,foliosForImportedRows} from '../src/summary-folios.js';
+const d=(folios,cargos=['001'])=>({folios,cargos});
+const row=pages=>['','','','','','',pages];
+test('suma los valores persistidos',()=>assert.equal(persistedFolioTotal([d(100),d('250'),d(0)]),350));
+test('no presenta total parcial si falta un valor',()=>assert.equal(persistedFolioTotal([d(100),d(null)]),null));
+test('no confunde vacío con cero',()=>assert.equal(persistedFolioTotal([d('')]),null));
+test('rechaza valores inválidos y cargos múltiples no desglosados',()=>{for(const v of [-1,2.5,'abc',undefined])assert.equal(persistedFolioTotal([d(v)]),null);assert.equal(persistedFolioTotal([d(100,['1','2'])]),null);});
+test('suma páginas válidas en nuevo cargo',()=>assert.equal(foliosForImportedRows([row('4'),row('9'),row(''),row('0')]),13));
+test('si no hay páginas válidas utiliza cantidad de filas',()=>assert.equal(foliosForImportedRows([row(''),row('x'),row('-1')]),3));
+test('conserva cero verificado y rechaza desbordamiento',()=>{assert.equal(foliosForImportedRows([row('0')]),0);assert.throws(()=>foliosForImportedRows([row('2147483647'),row('1')]),/FOLIOS_INVALIDOS/);});
