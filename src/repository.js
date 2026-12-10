@@ -100,7 +100,12 @@ export class KardexRepository {
       headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
       body:JSON.stringify({action})
     });
-    if(!response.ok)throw Error('Sincronización pendiente.');
+    if(!response.ok){
+      const result=await response.json().catch(()=>null);
+      const error=Error('No se pudo verificar el Excel Maestro.');
+      error.code=typeof result?.error==='string'?result.error:null;
+      throw error;
+    }
     return action==='sincronizar'?response.json():response.blob();
   }
   async reception(action='estado',id=null,code=null) {
