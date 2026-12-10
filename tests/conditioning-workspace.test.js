@@ -129,6 +129,42 @@ test('pantalla recibe Enter, habilita el guardado por año y muestra reintento s
   }
 });
 
+test('Acondicionamiento explica la autorización vencida y recupera el reintento',async()=>{
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const dom=new JSDOM(html);
+  globalThis.document=dom.window.document;
+  let connected=false,calls=0;
+  const row={codigo:'T2044214964',origen:'nueva',cargos:['701','705'],revision:1,sincronizada:0};
+  const controller=attachConditioningWorkspace({live:true,repository:{
+    async conditioning(){return {nuevas:1,solicitadas:0,preparadas:1,listado:[row]};},
+    async reception(){return null;},
+    async conditioningExcel(){
+      calls++;
+      if(!connected)throw Object.assign(Error('Google Drive'),{code:'DRIVE_REAUTH_REQUIRED'});
+      row.sincronizada=1;
+      return {verified:true,count:1};
+    }
+  }});
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  try{
+    controller.activate();await settle();
+    const retry=document.getElementById('acondRetry');
+    assert.equal(retry.hidden,false);
+    retry.click();await settle();
+    assert.equal(calls,1);
+    assert.match(document.getElementById('acondMessage').textContent,/autorización de Google Drive venció/);
+    const link=retry.nextElementSibling;
+    assert.equal(link.hidden,false);
+    assert.equal(link.getAttribute('href'),'/api/drive-connect?action=start');
+    connected=true;
+    retry.click();await settle();
+    assert.equal(calls,2);
+    assert.equal(link.hidden,true);
+    assert.equal(retry.hidden,true);
+    assert.match(document.getElementById('acondMessage').textContent,/Excel Maestro verificado/);
+  }finally{controller.reset();dom.window.close();delete globalThis.document;}
+});
+
 test('avance de preparación usa la misma solicitud y el total del Centro de escaneo',async()=>{
   const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
   const dom=new JSDOM(html);
