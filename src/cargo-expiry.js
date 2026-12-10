@@ -48,3 +48,10 @@ export function cargoExpiryGroups(docs, now = new Date()) {
   }
   return groups;
 }
+
+// Read-only detail filtering; counts cargos, not documents or boxes.
+export function cargoExpiryDetailRows(group, preparedOnly = false) {
+  const all = group.flatMap(doc => doc.cargos.map(cargo => ({ doc, cargo })));
+  const prepared = all.filter(({ doc }) => doc.estado === 'Caja preparada para envío');
+  return { total: all.length, prepared: prepared.length, rows: preparedOnly ? prepared : all };
+}

@@ -155,6 +155,16 @@
   #grp-resumen .kpi-summary-pending{--accent:#cb4246;}
   #grp-resumen .kpi-summary-expiring{--accent:#be7b23;}
   #grp-resumen .kpi-summary-overdue{--accent:#c53c47;}
+  /* Filtros exclusivos del detalle de vencimientos del Resumen. */
+  #cargoExpirySheet .expiry-filters{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;}
+  #cargoExpirySheet .expiry-filters button{display:inline-flex;align-items:center;gap:12px;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.3;white-space:normal;}
+  #cargoExpirySheet .expiry-filters strong{font-size:17px;font-weight:750;font-variant-numeric:tabular-nums;}
+  #cargoExpirySheet .expiry-filter-all{color:var(--expiry-accent,#be7b23);}
+  #cargoExpirySheet .expiry-filter-all[aria-pressed="true"]{border-color:var(--expiry-accent,#be7b23);background:var(--expiry-filter-bg,#fff8eb);}
+  #cargoExpirySheet[data-expiry-group="overdue"]{--expiry-accent:#c53c47;--expiry-filter-bg:#fff0f1;}
+  #cargoExpirySheet .expiry-filter-prepared{color:#21865a;}
+  #cargoExpirySheet .expiry-filter-prepared[aria-pressed="true"]{border-color:#21865a;background:#edf8f1;}
+  #cargoExpirySheet .expiry-filters button:focus-visible{outline:2px solid currentColor;outline-offset:2px;}
   #grp-resumen .prepared-row{display:grid;grid-template-columns:minmax(0,400px);margin-top:12px;}
   #grp-resumen .prepared-row.with-request-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;}
   #grp-resumen .kpi-summary-prepared{--accent:#0284c7;background:#e2f5ff;border:1px solid #a7def2;min-height:106px;}
@@ -2248,12 +2258,15 @@
   <div class="prepared-im-footer"><button id="btnPreparedImRefresh" type="button" class="secondary">Actualizar detalle</button></div>
 </dialog>
 
-<dialog id="cargoExpirySheet" class="expiry-sheet" aria-labelledby="cargoExpiryTitle" aria-describedby="cargoExpiryRule">
+<dialog id="cargoExpirySheet" class="expiry-sheet" aria-labelledby="cargoExpiryTitle">
   <div class="expiry-sheet-header">
     <div><p class="expiry-eyebrow">Administración · Cargos 2025 y 2026</p><h2 id="cargoExpiryTitle">Detalle de vencimientos</h2></div>
     <button id="btnCloseCargoExpiry" type="button" class="secondary" autofocus>Cerrar</button>
   </div>
-  <p id="cargoExpiryRule" class="expiry-rule">Los cargos pendientes de 2025 y 2026 vencen al superar 6 meses desde el período contable o la fecha de origen. Las cajas solicitadas se consultan en Devoluciones.</p>
+  <div class="expiry-filters" role="group" aria-label="Filtrar cargos por preparación">
+    <button id="btnExpiryAll" type="button" class="secondary expiry-filter-all" aria-pressed="true"><span id="cargoExpiryGroupLabel">Cargos</span><strong id="cargoExpiryTotal" aria-live="polite">0</strong></button>
+    <button id="btnExpiryPrepared" type="button" class="secondary expiry-filter-prepared" aria-pressed="false">Preparados para envío <strong id="cargoExpiryPreparedTotal" aria-live="polite">0</strong></button>
+  </div>
   <div id="cargoExpiryLegend" class="expiry-legend" aria-label="Colores según el plazo del cargo" hidden>
     <span class="expiry-green">Verde: hasta 3 meses</span>
     <span class="expiry-yellow">Amarillo: más de 3 meses</span>
