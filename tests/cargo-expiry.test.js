@@ -108,7 +108,7 @@ test('green and red boundaries respect clamped month ends and Lima dates', () =>
   assert.equal(groups.upcoming[0].expiry.color,'red');
 });
 
-test('detail filters prepared cargos within each expiry group without changing totals or order', () => {
+test('detail filters prepared and remaining cargos within each expiry group without changing totals or order', () => {
   const prepared = {imLiveCodigoCaja:'T2044202121',imLiveClasificacion:'Cajas nuevas'};
   const groups = cargoExpiryGroups([
     doc('2026-01-01',{...prepared,cargos:['001','002']}),
@@ -120,13 +120,22 @@ test('detail filters prepared cargos within each expiry group without changing t
   ],now);
   for(const [group, all, ready] of [[groups.overdue,['001','002','003'],['001','002']],[groups.upcoming,['004','005'],['004']]]) {
     const unfiltered = cargoExpiryDetailRows(group);
-    const filtered = cargoExpiryDetailRows(group,true);
+    const filtered = cargoExpiryDetailRows(group,'prepared');
+    const remaining = cargoExpiryDetailRows(group,'pending');
     assert.equal(unfiltered.total,all.length);
     assert.equal(filtered.total,all.length);
     assert.equal(unfiltered.prepared,ready.length);
     assert.equal(filtered.prepared,ready.length);
     assert.deepEqual(unfiltered.rows.map(r=>r.cargo),all);
     assert.deepEqual(filtered.rows.map(r=>r.cargo),ready);
+    for(const view of [unfiltered,filtered,remaining]) {
+      assert.equal(view.pending,all.length-ready.length);
+      assert.equal(view.prepared+view.pending,view.total);
+    }
+    assert.deepEqual(remaining.rows.map(r=>r.cargo),all.filter(cargo=>!ready.includes(cargo)));
   }
-  assert.deepEqual(cargoExpiryDetailRows([],true),{total:0,prepared:0,rows:[]});
+  for(const filter of ['all','prepared','pending']) assert.deepEqual(cargoExpiryDetailRows([],filter),{total:0,prepared:0,pending:0,rows:[]});
+  const onlyPrepared = cargoExpiryDetailRows(groups.overdue.filter(d=>d.estado==='Caja preparada para envío'),'pending');
+  assert.equal(onlyPrepared.pending,0);
+  assert.deepEqual(onlyPrepared.rows,[]);
 });

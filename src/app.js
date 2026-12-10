@@ -116,7 +116,7 @@ function resetSearchSession(){cancelSearch();invalidateSearchCache();queryResult
 
 let currentPage = 0;
 let expiryGroups = {today:'', overdue:[], upcoming:[], unknown:[]};
-let activeExpiryGroup = null, expiryPage = 0, expiryReturnButton = '', expiryPreparedOnly = false;
+let activeExpiryGroup = null, expiryPage = 0, expiryReturnButton = '', expiryFilter = 'all';
 let preparedMonthlyKpi = null;
 let conditioningBatches=new Map();
 let preparedImRows = [], preparedImFetchEpoch = 0;
@@ -1641,7 +1641,7 @@ function closeCargoExpiry() {
   if (sheet.open) sheet.close();
   activeExpiryGroup = null;
   expiryPage = 0;
-  expiryPreparedOnly = false;
+  expiryFilter = 'all';
   document.getElementById('cargoExpiryBody').textContent = '';
   document.getElementById('cargoExpiryCount').textContent = '';
   document.getElementById('cargoExpiryUnknown').textContent = '';
@@ -1650,14 +1650,16 @@ function renderCargoExpiry() {
   if (!isAdmin || !activeExpiryGroup) return;
   const overdue = activeExpiryGroup === 'overdue';
   const count = rows => rows.reduce((sum,doc) => sum + doc.cargos.length, 0);
-  const { total, prepared, rows } = cargoExpiryDetailRows(expiryGroups[activeExpiryGroup], expiryPreparedOnly);
+  const { total, prepared, pending, rows } = cargoExpiryDetailRows(expiryGroups[activeExpiryGroup], expiryFilter);
   const sheet = document.getElementById('cargoExpirySheet');
   sheet.dataset.expiryGroup = activeExpiryGroup;
   document.getElementById('cargoExpiryGroupLabel').textContent = overdue ? 'Vencidos' : 'Por vencer';
   document.getElementById('cargoExpiryTotal').textContent = fmtNum(total);
   document.getElementById('cargoExpiryPreparedTotal').textContent = fmtNum(prepared);
-  document.getElementById('btnExpiryAll').setAttribute('aria-pressed', String(!expiryPreparedOnly));
-  document.getElementById('btnExpiryPrepared').setAttribute('aria-pressed', String(expiryPreparedOnly));
+  document.getElementById('cargoExpiryPendingTotal').textContent = fmtNum(pending);
+  document.getElementById('btnExpiryAll').setAttribute('aria-pressed', String(expiryFilter === 'all'));
+  document.getElementById('btnExpiryPrepared').setAttribute('aria-pressed', String(expiryFilter === 'prepared'));
+  document.getElementById('btnExpiryPending').setAttribute('aria-pressed', String(expiryFilter === 'pending'));
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   expiryPage = Math.min(expiryPage, pages - 1);
   document.getElementById('cargoExpiryTitle').textContent = overdue ? 'Cargos Vencidos' : 'Cargos por Vencer';
@@ -1676,7 +1678,7 @@ function renderCargoExpiry() {
       <td><span class="expiry-status expiry-${expiry.color}">${remaining}<small>${signal}</small></span></td>
       <td><span class="badge ${docBadgeClass(doc.estado)}">${escapeHtml(doc.estado)}</span></td>
     </tr>`;
-  }).join('') : `<tr><td colspan="8" class="empty">No hay cargos ${overdue ? 'vencidos' : 'por vencer'} ${expiryPreparedOnly ? 'preparados para envío' : 'pendientes de envío'}.</td></tr>`;
+  }).join('') : `<tr><td colspan="8" class="empty">No hay cargos ${overdue ? 'vencidos' : 'por vencer'} ${expiryFilter === 'prepared' ? 'preparados para envío' : expiryFilter === 'pending' ? 'pendientes de envío sin preparar' : 'pendientes de envío'}.</td></tr>`;
   const unknown = document.getElementById('cargoExpiryUnknown');
   unknown.hidden = !expiryGroups.unknown.length;
   unknown.textContent = expiryGroups.unknown.length
@@ -1689,7 +1691,7 @@ function openCargoExpiry(group) {
   if (!appReady || !isAdmin || !['overdue','upcoming'].includes(group)) return;
   activeExpiryGroup = group;
   expiryPage = 0;
-  expiryPreparedOnly = false;
+  expiryFilter = 'all';
   renderDocs();
   const sheet = document.getElementById('cargoExpirySheet');
   if (!sheet.open) {
@@ -1724,10 +1726,10 @@ document.getElementById('cargoExpirySheet').addEventListener('close', () => {
   closeCargoExpiry();
   if (appReady && isAdmin) document.getElementById(buttonId)?.focus();
 });
-for (const [id, preparedOnly] of [['btnExpiryAll', false], ['btnExpiryPrepared', true]]) {
+for (const [id, filter] of [['btnExpiryAll', 'all'], ['btnExpiryPrepared', 'prepared'], ['btnExpiryPending', 'pending']]) {
   document.getElementById(id).addEventListener('click', () => {
     if (!appReady || !isAdmin || !activeExpiryGroup) return;
-    expiryPreparedOnly = preparedOnly;
+    expiryFilter = filter;
     expiryPage = 0;
     renderCargoExpiry();
     document.querySelector('#cargoExpirySheet .expiry-table-wrap').scrollTop = 0;
