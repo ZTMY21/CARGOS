@@ -154,6 +154,36 @@ test('Resultados aparece automáticamente sin pulsar Validar cuando se elige arc
  });
 });
 
+test('si la carga supera el tiempo del servidor conserva el Excel para revalidar',async()=>{
+ const dom=new JSDOM(html),doc=dom.window.document;
+ const oldDocument=globalThis.document,oldFetch=globalThis.fetch,oldConfirm=globalThis.confirm;
+ globalThis.document=doc;
+ globalThis.confirm=()=>true;
+ globalThis.fetch=async(_url,options={})=>options.method==='GET'
+   ?Response.json({original:{lastCargo:941,cargos:[941]},depurado:{lastCargo:941,cargos:[941]},
+     indexedLastCargo:941,indexedCargos:[],writesEnabled:true})
+   :new Response('Gateway Timeout',{status:504,headers:{'Content-Type':'text/plain'}});
+ try{
+  attachScanImport({supabase:{auth:{getSession:async()=>({data:{session:{access_token:'test-only'}}})}},
+    isAdmin:()=>true,appReady:()=>true,isPreview:()=>false});
+  const ui=attachInterventionExperience({doc});
+  try{
+   const zone=doc.getElementById('ivDropzone');
+   zone.dispatchEvent(setPayload(new dom.window.Event('drop',{bubbles:true,cancelable:true}),
+     'dataTransfer',{files:[exampleFile()]}));
+   await until(()=>doc.getElementById('scanSave').disabled===false);
+   doc.getElementById('scanSave').click();
+   await until(()=>doc.getElementById('scanStatus').textContent.includes('agotó el tiempo'));
+   assert.match(doc.getElementById('scanStatus').textContent,/Valida otra vez/);
+   assert.equal(doc.getElementById('scanFileName').textContent.startsWith('facturas-hoy.xlsx'),true);
+   assert.equal(doc.getElementById('scanSave').disabled,true);
+  }finally{ui.disconnect();}
+ }finally{
+  globalThis.document=oldDocument;globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm;
+  dom.window.close();
+ }
+});
+
 test('tras confirmar los dos Excel y el índice, se refrescan los KPI sin nueva carga',async()=>{
  const dom=new JSDOM(html),doc=dom.window.document;
  const oldDocument=globalThis.document,oldFetch=globalThis.fetch,oldConfirm=globalThis.confirm;

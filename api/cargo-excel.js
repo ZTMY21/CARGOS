@@ -7,7 +7,9 @@ import {validateScanRows,normalizeInvoice} from '../src/scan-rows.js';
 import {foliosForImportedRows} from '../src/summary-folios.js';
 
 // Un archivo de entrada de 500 MB NUNCA se envía a Vercel: solo llegan las filas nuevas.
-export const config={maxDuration:60};
+// A cargo commit downloads, backs up and verifies a large Excel in one request.
+// Stay below the 150-second per-master lease so another write cannot start mid-request.
+export const config={maxDuration:120};
 const prefix='https://www.googleapis.com/drive/v3/files/';
 const uploadBase='https://www.googleapis.com/upload/drive/v3/files/';
 const output=(res,status,body)=>{
