@@ -29,7 +29,7 @@ import { summarizeCreatedCargos } from './monthly-created-summary.js';
 import { renderCargoLineChart } from './cargo-line-chart.js';
 import { summarizeShippedBoxes } from './im-shipped-summary.js';
 import { renderImBarChart } from './im-bar-chart.js';
-import { cargoExpiryGroups, formatCargoDuration } from './cargo-expiry.js';
+import { cargoExpiryGroups, formatCargoDuration, cargoExpiryDetailRows } from './cargo-expiry.js';
 import { requestedIMBoxes, countRequestedCargos, summarizePreparedIm } from './im-requests.js';
 import { requestCards, setupRequirements } from './requirements-ui.js';
 
@@ -116,7 +116,7 @@ function resetSearchSession(){cancelSearch();invalidateSearchCache();queryResult
 
 let currentPage = 0;
 let expiryGroups = {today:'', overdue:[], upcoming:[], unknown:[]};
-let activeExpiryGroup = null, expiryPage = 0, expiryReturnButton = '';
+let activeExpiryGroup = null, expiryPage = 0, expiryReturnButton = '', expiryPreparedOnly = false;
 let preparedMonthlyKpi = null;
 let conditioningBatches=new Map();
 let preparedImRows = [], preparedImFetchEpoch = 0;
@@ -1641,6 +1641,7 @@ function closeCargoExpiry() {
   if (sheet.open) sheet.close();
   activeExpiryGroup = null;
   expiryPage = 0;
+  expiryPreparedOnly = false;
   document.getElementById('cargoExpiryBody').textContent = '';
   document.getElementById('cargoExpiryCount').textContent = '';
   document.getElementById('cargoExpiryUnknown').textContent = '';
@@ -1649,7 +1650,14 @@ function renderCargoExpiry() {
   if (!isAdmin || !activeExpiryGroup) return;
   const overdue = activeExpiryGroup === 'overdue';
   const count = rows => rows.reduce((sum,doc) => sum + doc.cargos.length, 0);
-  const rows = expiryGroups[activeExpiryGroup].flatMap(doc => doc.cargos.map(cargo => ({doc, cargo})));
+  const { total, prepared, rows } = cargoExpiryDetailRows(expiryGroups[activeExpiryGroup], expiryPreparedOnly);
+  const sheet = document.getElementById('cargoExpirySheet');
+  sheet.dataset.expiryGroup = activeExpiryGroup;
+  document.getElementById('cargoExpiryGroupLabel').textContent = overdue ? 'Vencidos' : 'Por vencer';
+  document.getElementById('cargoExpiryTotal').textContent = fmtNum(total);
+  document.getElementById('cargoExpiryPreparedTotal').textContent = fmtNum(prepared);
+  document.getElementById('btnExpiryAll').setAttribute('aria-pressed', String(!expiryPreparedOnly));
+  document.getElementById('btnExpiryPrepared').setAttribute('aria-pressed', String(expiryPreparedOnly));
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   expiryPage = Math.min(expiryPage, pages - 1);
   document.getElementById('cargoExpiryTitle').textContent = overdue ? 'Cargos Vencidos' : 'Cargos por Vencer';
@@ -1657,7 +1665,7 @@ function renderCargoExpiry() {
   document.getElementById('cargoExpiryLegend').hidden = overdue;
   const start = expiryPage * PAGE_SIZE;
   const selected = rows.slice(start, start + PAGE_SIZE);
-  document.getElementById('cargoExpiryCount').textContent = `Al ${fmtDate(expiryGroups.today)} · ${fmtNum(rows.length)} cargos${rows.length ? ` · Mostrando ${fmtNum(start + 1)}–${fmtNum(start + selected.length)}` : ''} · Ordenados por fecha de vencimiento`;
+  document.getElementById('cargoExpiryCount').textContent = `Mostrando ${rows.length ? `${fmtNum(start + 1)}–${fmtNum(start + selected.length)}` : '0'} de ${fmtNum(rows.length)} cargos`;
   document.getElementById('cargoExpiryBody').innerHTML = selected.length ? selected.map(({doc, cargo}) => {
     const expiry = doc.expiry;
     const remaining = !overdue && expiry.dueDate === expiryGroups.today ? '0 meses · Cumple 6 meses hoy' : formatCargoDuration(expiry.time);
@@ -1668,7 +1676,7 @@ function renderCargoExpiry() {
       <td><span class="expiry-status expiry-${expiry.color}">${remaining}<small>${signal}</small></span></td>
       <td><span class="badge ${docBadgeClass(doc.estado)}">${escapeHtml(doc.estado)}</span></td>
     </tr>`;
-  }).join('') : `<tr><td colspan="8" class="empty">No hay cargos ${overdue ? 'vencidos' : 'por vencer'} de 2025 y 2026 pendientes de envío.</td></tr>`;
+  }).join('') : `<tr><td colspan="8" class="empty">No hay cargos ${overdue ? 'vencidos' : 'por vencer'} ${expiryPreparedOnly ? 'preparados para envío' : 'pendientes de envío'}.</td></tr>`;
   const unknown = document.getElementById('cargoExpiryUnknown');
   unknown.hidden = !expiryGroups.unknown.length;
   unknown.textContent = expiryGroups.unknown.length
@@ -1681,6 +1689,7 @@ function openCargoExpiry(group) {
   if (!appReady || !isAdmin || !['overdue','upcoming'].includes(group)) return;
   activeExpiryGroup = group;
   expiryPage = 0;
+  expiryPreparedOnly = false;
   renderDocs();
   const sheet = document.getElementById('cargoExpirySheet');
   if (!sheet.open) {
@@ -1715,6 +1724,15 @@ document.getElementById('cargoExpirySheet').addEventListener('close', () => {
   closeCargoExpiry();
   if (appReady && isAdmin) document.getElementById(buttonId)?.focus();
 });
+for (const [id, preparedOnly] of [['btnExpiryAll', false], ['btnExpiryPrepared', true]]) {
+  document.getElementById(id).addEventListener('click', () => {
+    if (!appReady || !isAdmin || !activeExpiryGroup) return;
+    expiryPreparedOnly = preparedOnly;
+    expiryPage = 0;
+    renderCargoExpiry();
+    document.querySelector('#cargoExpirySheet .expiry-table-wrap').scrollTop = 0;
+  });
+}
 for (const [id, delta] of [['btnExpiryPrevious',-1], ['btnExpiryNext',1]]) {
   document.getElementById(id).addEventListener('click', () => {
     if (!appReady || !isAdmin || !activeExpiryGroup) return;

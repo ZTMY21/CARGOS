@@ -14,7 +14,7 @@ import {cargoYear,invoiceLocation,locationLabel,groupsForCodes} from '../src/car
 import {cargoTotalsByYear,uniqueCargoDocuments} from '../src/cargo-year.js';
 import {annualCargoSummary} from '../src/annual-cargo-summary.js';
 import {annualSentProgress} from '../src/annual-cargo-presentation.js';
-import {cargoExpiryGroups,formatCargoDuration} from '../src/cargo-expiry.js';
+import {cargoExpiryGroups,formatCargoDuration,cargoExpiryDetailRows} from '../src/cargo-expiry.js';
 import {requestedIMBoxes,countRequestedCargos,summarizePreparedIm} from '../src/im-requests.js';
 import {summarizeShippedBoxes} from '../src/im-shipped-summary.js';
 import {summarizeCreatedCargos} from '../src/monthly-created-summary.js';
@@ -109,7 +109,7 @@ async function app({allowed=true,isAdmin=true,failSave=false,signedIn=true,recov
   state.intervals=[];
   context.setInterval=(callback,delay)=>{state.intervals.push({callback,delay});return scheduleInterval(callback,delay);};
   context.Date=class extends Date {constructor(...args){super(...(args.length?args:[state.now]));}static now(){return state.now;}};
-  Object.assign(context,{persistedFolioTotal,cargoTotalsByYear,uniqueCargoDocuments,annualCargoSummary,annualSentProgress,isSentIm,usesHistoricalImDecision,historicalShipmentDetails,HISTORICAL_IM_NOTE,cargoExpiryGroups,formatCargoDuration,limaDate,requestedIMBoxes,countRequestedCargos,summarizePreparedIm,summarizeShippedBoxes,summarizeCreatedCargos,renderImBarChart,renderCargoLineChart});
+  Object.assign(context,{persistedFolioTotal,cargoTotalsByYear,uniqueCargoDocuments,annualCargoSummary,annualSentProgress,isSentIm,usesHistoricalImDecision,historicalShipmentDetails,HISTORICAL_IM_NOTE,cargoExpiryGroups,formatCargoDuration,cargoExpiryDetailRows,limaDate,requestedIMBoxes,countRequestedCargos,summarizePreparedIm,summarizeShippedBoxes,summarizeCreatedCargos,renderImBarChart,renderCargoLineChart});
   Object.assign(context,{
     requestCards,setupRequirements,requestReception,receptionStatus,attachBoxReception:()=>null,
     // Los módulos de interfaz externos no forman parte del test de autenticación.
@@ -1374,6 +1374,13 @@ test('expiry cards and in-app sheet share 2025/2026 counts and update after ship
     assert.equal(a.node('cargoExpiryTitle').textContent,'Cargos Vencidos');
     assert.equal(a.node('cargoExpiryLegend').hidden,true);
     assert.equal(a.node('cargoExpirySheet').querySelectorAll('button[data-expiry]').length,0);
+    assert.equal(a.node('cargoExpiryBody').rows.length,2);
+    assert.equal(a.node('cargoExpiryTotal').textContent,'2');
+    assert.equal(a.node('cargoExpiryPreparedTotal').textContent,'0');
+    a.node('btnExpiryPrepared').click();
+    assert.equal(a.node('btnExpiryPrepared').getAttribute('aria-pressed'),'true');
+    assert.match(a.node('cargoExpiryBody').textContent,/No hay cargos vencidos preparados para envío/);
+    a.node('btnExpiryAll').click();
     assert.equal(a.node('cargoExpiryBody').rows.length,2);
     assert.match(a.node('cargoExpiryBody').textContent,/001A/);
     assert.match(a.node('cargoExpiryBody').textContent,/8 meses/);

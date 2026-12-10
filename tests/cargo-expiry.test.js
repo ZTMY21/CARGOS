@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cargoExpiryGroups, formatCargoDuration } from '../src/cargo-expiry.js';
+import { cargoExpiryGroups, formatCargoDuration, cargoExpiryDetailRows } from '../src/cargo-expiry.js';
 
 const now = new Date('2026-10-18T08:25:00Z');
 const doc = (fechaOrigen, extra={}) => ({kardex:'SA-00001',cargos:['660A'],anioOrigen:2026,fechaOrigen,...extra});
@@ -106,4 +106,27 @@ test('green and red boundaries respect clamped month ends and Lima dates', () =>
   groups=cargoExpiryGroups([august],new Date('2026-02-21T05:00:00Z'));
   assert.equal(groups.upcoming[0].expiry.daysRemaining,7);
   assert.equal(groups.upcoming[0].expiry.color,'red');
+});
+
+test('detail filters prepared cargos within each expiry group without changing totals or order', () => {
+  const prepared = {imLiveCodigoCaja:'T2044202121',imLiveClasificacion:'Cajas nuevas'};
+  const groups = cargoExpiryGroups([
+    doc('2026-01-01',{...prepared,cargos:['001','002']}),
+    doc('2026-02-01',{cargos:['003']}),
+    doc('2026-08-01',{acondicionamiento:{origen:'nueva',enviada:null},cargos:['004']}),
+    doc('2026-09-01',{cargos:['005']}),
+    doc('2026-01-01',{...prepared,imLiveFechaEnvio:'2026-08-01',cargos:['006']}),
+    doc('2026-01-01',{imLiveCodigoCaja:'T123',imLiveClasificacion:'Por solicitud',cargos:['007']})
+  ],now);
+  for(const [group, all, ready] of [[groups.overdue,['001','002','003'],['001','002']],[groups.upcoming,['004','005'],['004']]]) {
+    const unfiltered = cargoExpiryDetailRows(group);
+    const filtered = cargoExpiryDetailRows(group,true);
+    assert.equal(unfiltered.total,all.length);
+    assert.equal(filtered.total,all.length);
+    assert.equal(unfiltered.prepared,ready.length);
+    assert.equal(filtered.prepared,ready.length);
+    assert.deepEqual(unfiltered.rows.map(r=>r.cargo),all);
+    assert.deepEqual(filtered.rows.map(r=>r.cargo),ready);
+  }
+  assert.deepEqual(cargoExpiryDetailRows([],true),{total:0,prepared:0,rows:[]});
 });
