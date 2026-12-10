@@ -164,6 +164,8 @@
   #cargoExpirySheet[data-expiry-group="overdue"]{--expiry-accent:#c53c47;--expiry-filter-bg:#fff0f1;}
   #cargoExpirySheet .expiry-filter-prepared{color:#21865a;}
   #cargoExpirySheet .expiry-filter-prepared[aria-pressed="true"]{border-color:#21865a;background:#edf8f1;}
+  #cargoExpirySheet .expiry-filter-pending{color:#475569;}
+  #cargoExpirySheet .expiry-filter-pending[aria-pressed="true"]{border-color:#64748b;background:#eff3f8;}
   #cargoExpirySheet .expiry-filters button:focus-visible{outline:2px solid currentColor;outline-offset:2px;}
   #grp-resumen .prepared-row{display:grid;grid-template-columns:minmax(0,400px);margin-top:12px;}
   #grp-resumen .prepared-row.with-request-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;}
@@ -2266,6 +2268,7 @@
   <div class="expiry-filters" role="group" aria-label="Filtrar cargos por preparación">
     <button id="btnExpiryAll" type="button" class="secondary expiry-filter-all" aria-pressed="true"><span id="cargoExpiryGroupLabel">Cargos</span><strong id="cargoExpiryTotal" aria-live="polite">0</strong></button>
     <button id="btnExpiryPrepared" type="button" class="secondary expiry-filter-prepared" aria-pressed="false">Preparados para envío <strong id="cargoExpiryPreparedTotal" aria-live="polite">0</strong></button>
+    <button id="btnExpiryPending" type="button" class="secondary expiry-filter-pending" aria-pressed="false">Pendientes de envío <strong id="cargoExpiryPendingTotal" aria-live="polite">0</strong></button>
   </div>
   <div id="cargoExpiryLegend" class="expiry-legend" aria-label="Colores según el plazo del cargo" hidden>
     <span class="expiry-green">Verde: hasta 3 meses</span>
