@@ -26,6 +26,11 @@ export function attachConditioningWorkspace({repository,live=false,onChanged=()=
     .replaceWith(el('conditioningWorkspaceTemplate').content.cloneNode(true));
   const excelLabel=live?'Excel Maestro':'Excel de prueba';
   const selector=el('acondBatchSelection'),closedHistory=el('acondClosed');
+  const reconnect=document.createElement('a');
+  reconnect.href='/api/drive-connect?action=start';
+  reconnect.textContent='Reconectar Google Drive';
+  reconnect.hidden=true;
+  el('acondRetry').after(reconnect);
   const recentlyClosed=new Set();
   const isClosed=row=>recentlyClosed.has(row.id) || getBatchProgress(row.id)?.prepared>=Number(row.cantidadCajas);
   let selectedRequestId=null;
@@ -39,7 +44,10 @@ export function attachConditioningWorkspace({repository,live=false,onChanged=()=
   let mobileMode=false,step='start',camera,validatingFinal=false,backgroundRefresh=null;
   const cargoVersions=fields.map(()=>0);
   let validations=Array(3).fill(null);
-  const message=text=>{el('acondMessage').textContent=text;};
+  const message=(text,needsReconnect=false)=>{
+    el('acondMessage').textContent=text;
+    reconnect.hidden=!needsReconnect;
+  };
   const call=(action,data)=>repository.conditioning(action,data);
   const lookup=code=>call('buscar',{p_codigo:code});
   const eligible=()=>selected?.status==='disponible'&&['nueva','solicitada'].includes(selected.origen);
@@ -248,11 +256,20 @@ export function attachConditioningWorkspace({repository,live=false,onChanged=()=
       for(let i=0;i<3;i++){
         const result=await repository.conditioningExcel('sincronizar');
         if(!result.verified)throw Error('No verificado');
-        if(result.count<30){el('acondRetry').hidden=true;return true;}
+        if(result.count<30){el('acondRetry').hidden=true;return {synced:true};}
       }
-    }catch{}
+    }catch(error){
+      el('acondRetry').hidden=false;
+      return {synced:false,reconnect:error?.code==='DRIVE_REAUTH_REQUIRED'};
+    }
     el('acondRetry').hidden=false;
-    return false;
+    return {synced:false,reconnect:false};
+  }
+  function syncMessage(result,success){
+    message(result.synced?success:result.reconnect
+      ? 'La autorización de Google Drive venció. Reconecta la cuenta y pulsa Reintentar sincronización.'
+      : 'Caja guardada en Kárdex; el Excel Maestro aún no confirmó la sincronización. Pulsa Reintentar sincronización.',
+    result.reconnect);
   }
   async function validate(index,final=false){
     const field=fields[index],value=field.input.value.trim(),box=selected,currentYear=Number(field.year.value);
@@ -426,8 +443,7 @@ export function attachConditioningWorkspace({repository,live=false,onChanged=()=
       scan.value='';
       if(mobileMode)showStep('done');
       else scan.focus();
-      const synced=await sync();
-      message(synced?'Caja acondicionada y verificada en el '+excelLabel+'.':'Caja acondicionada. Sincronización pendiente.');
+      syncMessage(await sync(),'Caja acondicionada y verificada en el '+excelLabel+'.');
       await Promise.allSettled([refresh(),onChanged()]);
     }catch(error){
       if(selected!==box)return;
@@ -437,7 +453,7 @@ export function attachConditioningWorkspace({repository,live=false,onChanged=()=
     finally{busy=false;updateButtons();}
   });
   el('acondRetry').addEventListener('click',async()=>{
-    message(await sync()?excelLabel+' verificado.':'La sincronización sigue pendiente.');
+    syncMessage(await sync(),excelLabel+' verificado.');
     await refresh();
   });
   renderYears();select(null);showStep();
