@@ -50,6 +50,8 @@ export function attachScanImport({supabase,isAdmin,appReady,isPreview,onComplete
     },credentials:'same-origin',body:method==='POST'?JSON.stringify(body):undefined});
     const result=await response.json().catch(()=>({}));
     if(!response.ok){
+      if(response.status===504)
+        throw Error('El servidor agotó el tiempo de la carga. Valida otra vez para comprobar ambos Excel antes de reintentar.');
       if(result.error==='FILAS_INVALIDAS')throw Error('Hay filas inválidas en el cargo.');
       if(result.error==='ESCRITURA_PENDIENTE_DE_VERIFICACION')
         throw Error('Google Drive podría haber guardado el archivo. Valida nuevamente antes de continuar.');
