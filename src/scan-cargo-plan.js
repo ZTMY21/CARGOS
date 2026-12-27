@@ -8,6 +8,7 @@ const numberCargo = value => {
 export function planCargoImport(ready,masters) {
   if(!masters || !Array.isArray(masters.original?.cargos) || !Array.isArray(masters.depurado?.cargos))
     throw Error('No se pudo verificar los dos Excel maestros.');
+  const indexedYears=masters.indexedYears||{};
   const indexed=new Set((masters.indexedCargos||[]).map(numberCargo));
   const present={
     original:new Set(masters.original.cargos.map(numberCargo)),
@@ -19,9 +20,15 @@ export function planCargoImport(ready,masters) {
   const groups=new Map(),rejected=[],invalid=[];
   for(const item of ready){
     const cargo=numberCargo(item.cargo),year=Number(item.iso.slice(0,4));
-    if(year!==2026 || !Number.isSafeInteger(cargo)){
-      invalid.push({line:item.line,cargo:item.cargo,reason:'Solo se admiten cargos nuevos correlativos de 2026 (desde 942).'});
+    if(![2026,2027].includes(year) || !Number.isSafeInteger(cargo)){
+      invalid.push({line:item.line,cargo:item.cargo,reason:'Solo se admiten cargos nuevos correlativos de 2026 y 2027 (desde 942).'});
       continue;
+    }
+    if(indexedYears[cargo] && Number(indexedYears[cargo])!==year){
+      invalid.push({line:item.line,cargo:item.cargo,reason:'Cargo ya registrado en otro año; conserva la numeración continua.'});continue;
+    }
+    if(year===2026 && Object.values(indexedYears).some(y=>Number(y)===2027) && cargo>baseline){
+      invalid.push({line:item.line,cargo:item.cargo,reason:'Ya se inició 2027; no se agregan cargos de 2026 por detrás del nuevo año.'});continue;
     }
     if(cargo<=baseline && present.original.has(cargo) && present.depurado.has(cargo)){
       rejected.push(item);
@@ -48,13 +55,16 @@ export function planCargoImport(ready,masters) {
     dates:[...c.dates],count:c.rows.length
   }));
   // No saltar un cargo previo: si aparece 944 sin 942 y 943, detener la carga.
-  let expected=baseline+1;
+  let expected=baseline+1,previousYear=0;
   for(const cargo of cargos){
     if(cargo.cargo!==expected){
       if(cargo.cargo<expected)continue;
       throw Error('Falta el cargo '+expected+' en el archivo. No se puede continuar con el '+cargo.cargo+' sin validar la continuidad.');
     }
     if(cargo.dates.length!==1)throw Error('El cargo '+cargo.cargo+' contiene fechas diferentes. Corrige el Excel antes de confirmar.');
+    const year=Number(cargo.dates[0].slice(0,4));
+    if(year<previousYear)throw Error('El año del cargo no puede retroceder.');
+    previousYear=year;
     expected++;
   }
   return {baseline,cargos,ignoredRows:rejected.length,invalid,
