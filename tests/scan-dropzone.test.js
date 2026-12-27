@@ -221,3 +221,56 @@ test('tras confirmar los dos Excel y el índice, se refrescan los KPI sin nueva 
   globalThis.confirm=oldConfirm;dom.window.close();
  }
 });
+
+test('primer cargo 2027 comprueba ambos libros antes de escribir y respeta Confirmar carga',async()=>{
+ const dom=new JSDOM(html),doc=dom.window.document;
+ const oldDocument=globalThis.document,oldFetch=globalThis.fetch,oldConfirm=globalThis.confirm;
+ const actions=[];let refreshed=0;
+ globalThis.document=doc;globalThis.confirm=()=>true;
+ globalThis.fetch=async(_url,options={})=>{
+  if(options.method==='GET')return Response.json({
+    original:{cargos:[958]},depurado:{cargos:[958]},indexedLastCargo:958,indexedCargos:[958],indexedYears:{958:2026},supportedYears:[2026,2027],writesEnabled:true
+  });
+  const b=JSON.parse(options.body);
+  actions.push(b.action+':'+(b.target||'index'));
+  return Response.json({verified:true,preflight:b.action==='preflight',indexed:true,saved:b.action==='preflight'?0:1});
+ };
+ try{
+  attachScanImport({supabase:{auth:{getSession:async()=>({data:{session:{access_token:'test-only'}}})}},isAdmin:()=>true,appReady:()=>true,isPreview:()=>false,onCompleted:async()=>{refreshed++;}});
+  doc.getElementById('scanPaste').value='01/01/2027\t959\t1\tDEMO';
+  doc.getElementById('scanValidate').click();
+  await until(()=>!doc.getElementById('scanSave').disabled);
+  assert.deepEqual(actions,[]);
+  doc.getElementById('scanSave').click();
+  await until(()=>refreshed===1);
+  assert.deepEqual(actions,['preflight:original','preflight:depurado','commit:original','commit:depurado','finalize:index']);
+ }finally{
+  globalThis.document=oldDocument;globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm;dom.window.close();
+ }
+});
+test('primer cargo 2027 no escribe si la comprobación del depurado falla',async()=>{
+ const dom=new JSDOM(html),doc=dom.window.document;
+ const oldDocument=globalThis.document,oldFetch=globalThis.fetch,oldConfirm=globalThis.confirm;
+ const actions=[];
+ globalThis.document=doc;globalThis.confirm=()=>true;
+ globalThis.fetch=async(_url,options={})=>{
+  if(options.method==='GET')return Response.json({
+    original:{cargos:[958]},depurado:{cargos:[958]},indexedLastCargo:958,indexedCargos:[958],indexedYears:{958:2026},supportedYears:[2026,2027],writesEnabled:true
+  });
+  const b=JSON.parse(options.body);
+  actions.push(b.action+':'+b.target);
+  return b.target==='depurado'?Response.json({error:'ESTRUCTURA_2027_INCOMPATIBLE'},{status:409}):Response.json({verified:true,preflight:true,saved:0});
+ };
+ try{
+  attachScanImport({supabase:{auth:{getSession:async()=>({data:{session:{access_token:'test-only'}}})}},isAdmin:()=>true,appReady:()=>true,isPreview:()=>false});
+  doc.getElementById('scanPaste').value='01/01/2027\t959\t1\tDEMO';
+  doc.getElementById('scanValidate').click();
+  await until(()=>!doc.getElementById('scanSave').disabled);
+  doc.getElementById('scanSave').click();
+  await until(()=>doc.getElementById('scanStatus').textContent.includes('ESTRUCTURA_2027_INCOMPATIBLE'));
+  assert.deepEqual(actions,['preflight:original','preflight:depurado']);
+  assert.equal(doc.getElementById('scanSave').disabled,true);
+ }finally{
+  globalThis.document=oldDocument;globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm;dom.window.close();
+ }
+});

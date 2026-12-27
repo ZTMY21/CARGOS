@@ -148,8 +148,10 @@ export async function readSelectedExcelRows(file,{minCargo,resolveHeaders,maxNew
     if(zip.has(path))sheets.push({name,path});
   }
   if(!sheets.length)throw Error('No se encontraron hojas de Excel compatibles.');
-  sheets.sort((a,b)=>Number(/2026|cargos|factur|digital/i.test(b.name))-Number(/2026|cargos|factur|digital/i.test(a.name)));
-  for(const sheet of sheets){
+  const annual=sheets.filter(x=>/^CARGOS NUEVOS 202[67]$/i.test(x.name.trim()));
+  sheets.sort((a,b)=>Number(/202[67]|cargos|factur|digital/i.test(b.name))-Number(/202[67]|cargos|factur|digital/i.test(a.name)));
+  const candidates=annual.length?annual:sheets, all=[], names=[];
+  for(const sheet of candidates){
     const entry=zip.get(sheet.path),headers=[];let seen=0;
     for await(const xml of xmlTags(file,entry,'row')){
       headers.push(cells(xml));if(++seen>=25)break;
@@ -159,7 +161,7 @@ export async function readSelectedExcelRows(file,{minCargo,resolveHeaders,maxNew
     const dict=await sharedStrings(file,zip.get('xl/sharedStrings.xml'),needed);
     let mapping;
     for(const row of headers){mapping=resolveHeaders(resolve(row,dict));if(mapping)break;}
-    if(!mapping)continue;
+    if(!mapping){if(annual.length)throw Error('Cabeceras inválidas en '+sheet.name);continue;}
     const cargoIndex=mapping[1],cargoStringIds=new Set(),selected=[],sharedNeeded=new Set();
     let sharedCargo=false;
     for await(const xml of xmlTags(file,entry,'row')){
@@ -186,8 +188,11 @@ export async function readSelectedExcelRows(file,{minCargo,resolveHeaders,maxNew
       }
     }
     const valuesDict=await sharedStrings(file,zip.get('xl/sharedStrings.xml'),sharedNeeded);
-    return {sheetName:sheet.name,fileName:file.name,count:selected.length,
-      rows:selected.map(raw=>{const row=resolve(raw,valuesDict);row[0]=dateValue(row[0]);return row;})};
+    const rows=selected.map(raw=>{const row=resolve(raw,valuesDict);row[0]=dateValue(row[0]);return row;});
+    if(!annual.length)return {sheetName:sheet.name,fileName:file.name,count:rows.length,rows};
+    all.push(...rows);names.push(sheet.name);
+    if(all.length>maxNewRows)throw Error('Demasiadas filas nuevas; divide el Excel por cargos.');
   }
+  if(names.length)return {sheetName:names.join(' + '),fileName:file.name,count:all.length,rows:all};
   throw Error('No se encontró una hoja con Fecha, Cargo, Grupo y Código. No se importó nada.');
 }

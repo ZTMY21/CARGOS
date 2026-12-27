@@ -34,11 +34,11 @@ function validateCargo(body){
   const checked=validateScanRows(rows,15000);
   if(checked.errors.length||checked.ready.length!==rows.length)
     throw new ArchiveError('FILAS_INVALIDAS',422);
-  if(checked.ready.some(r=>r.iso.slice(0,4)!=='2026'||Number(r.cargo)!==cargo))
+  if(checked.ready.some(r=>!['2026','2027'].includes(r.iso.slice(0,4))||Number(r.cargo)!==cargo))
     throw new ArchiveError('CARGO_Y_ANIO_NO_COINCIDEN',422);
   const dates=new Set(checked.ready.map(r=>r.iso));
   if(dates.size!==1)throw new ArchiveError('FECHAS_DE_CARGO_DISTINTAS',422);
-  return {cargo,rows:checked.ready.map(r=>r.values),date:[...dates][0],
+  return {cargo,year:Number([...dates][0].slice(0,4)),rows:checked.ready.map(r=>r.values),date:[...dates][0],
     codes:new Set(checked.ready.map(r=>normalizeInvoice(r.codigo))).size};
 }
 const hex=bytes=>createHash('md5').update(bytes).digest('hex');
@@ -105,9 +105,9 @@ export function createCargoExcelHandler({env=process.env,fetcher=fetch}={}){
           throw new ArchiveError('REVISION_MAESTRA_INCONSISTENTE',409);
         return buf;
       };
-      const read=async target=>{
+      const read=async (target,year)=>{
         const m=await meta(target),buf=await media(target,m);
-        return {m,buf,info:await inspectMaster(buf,target)};
+        return {m,buf,info:await inspectMaster(buf,target,year)};
       };
       const short=({m,info})=>({name:m.name,lastCargo:info.lastCargo,cargos:info.cargos,
         counts:info.counts,distinctCodes:info.distinctCodes,revision:m.headRevisionId,rows:info.rows});
@@ -126,16 +126,28 @@ export function createCargoExcelHandler({env=process.env,fetcher=fetch}={}){
         const indexLast=Number(current.indexedLastCargo)||941;
         const info=m=>({name:m.name,revision:m.headRevisionId||m.md5Checksum||null,
           lastCargo:Math.max(941,indexLast),cargos});
-        return output(res,200,{ready:true,year:2026,
+        return output(res,200,{ready:true,year:Math.max(2026,Number(new Intl.DateTimeFormat('en',{timeZone:'America/Lima',year:'numeric'}).format(new Date()))),
           original:info(a),depurado:info(b),
-          indexedCargos,indexedLastCargo:indexLast,
+          indexedCargos,indexedLastCargo:indexLast,indexedYears:current.indexedYears||{},supportedYears:current.supportedYears||[2026],
           comparison:'indice_de_consulta_con_identidad_drive; se verifican ambas filas originales al confirmar',
           writesEnabled:env.VERCEL_ENV==='production'});
       }
       const body=await jsonInput(req),action=body?.action;
-      if(action!=='commit'&&action!=='finalize')throw new ArchiveError('ACCION_INVALIDA',400);
-      const {cargo,rows,date,codes}=validateCargo(body);
+      if(!['preflight','commit','finalize'].includes(action))throw new ArchiveError('ACCION_INVALIDA',400);
+      const {cargo,year,rows,date,codes}=validateCargo(body);
       if(env.VERCEL_ENV!=='production')throw new ArchiveError('PREVIEW_SIN_ESCRITURA',403);
+      if(action==='preflight'){
+        const target=body.target;
+        if(!MASTERS[target])throw new ArchiveError('MAESTRO_NO_VALIDO',400);
+        const {info}=await read(target,year);
+        if(info.cargos.includes(cargo)){
+          if(info.cargoYears?.[cargo]!==year)throw new ArchiveError('CARGO_Y_ANIO_NO_COINCIDEN',409);
+          if(info.lastCargo!==cargo)throw new ArchiveError('CARGO_YA_CONFIRMADO_O_NO_ES_ULTIMO',409);
+        }else if(info.lastCargo!==cargo-1||(year===2026&&info.has2027)){
+          throw new ArchiveError('CORRELATIVO_DESCONTINUADO_SIGUIENTE_'+(info.lastCargo+1),409);
+        }
+        return output(res,200,{target,cargo,verified:true,preflight:true,saved:0});
+      }
       if(action==='commit'){
         const target=body.target;if(!MASTERS[target])throw new ArchiveError('MAESTRO_NO_VALIDO',400);
         const leaseReq=async(path,data)=>{
@@ -147,17 +159,20 @@ export function createCargoExcelHandler({env=process.env,fetcher=fetch}={}){
           return result.json();
         };
         const indexState=await leaseReq('kardex_excel_estado',{});
+        if(year===2027&&!indexState.supportedYears?.includes(2027))throw new ArchiveError('INDICE_2027_NO_PREPARADO',409);
         if((indexState.indexedCargos||[]).map(Number).includes(cargo))
           throw new ArchiveError('CARGO_YA_EXISTE_EN_KARDEX',409);
         const lease=await leaseReq('kardex_excel_tomar_lease',{p_destino:target,p_cargo:cargo});
         try{
-        const current=await read(target);
+        const current=await read(target,year);
         const before=current.info;
+        if(year===2026&&before.has2027&&!before.cargos.includes(cargo))throw new ArchiveError('YA_SE_INICIO_2027',409);
         // The database may have rolled back the last cargo while this Drive
         // master still contains its old rows. Reconcile that tail only; never
         // overwrite a confirmed cargo or anything preceding the latest one.
         let replacePending=false;
         if(before.cargos.includes(cargo)){
+          if(before.cargoYears?.[cargo]!==year)throw new ArchiveError('CARGO_Y_ANIO_NO_COINCIDEN',409);
           const same=before.counts[cargo]===rows.length&&
             before.distinctCodes[cargo]===codes&&
             before.fingerprints[cargo]===cargoFingerprint(rows);
@@ -229,7 +244,7 @@ export function createCargoExcelHandler({env=process.env,fetcher=fetch}={}){
         if(!groups[code].includes(group))groups[code].push(group);
       }
       const indexed=await rpc('kardex_excel_finalizar_con_folios',{
-        p_anio:2026,p_cargo:String(cargo),p_fecha:date,p_filas:rows.length,
+        p_anio:year,p_cargo:String(cargo),p_fecha:date,p_filas:rows.length,
         p_grupos_por_codigo:groups,p_folios:foliosForImportedRows(rows)
       });
       return output(res,200,{cargo,verified:true,indexed:true,saved:rows.length,codes,

@@ -38,7 +38,7 @@ export function attachScanImport({supabase,isAdmin,appReady,isPreview,onComplete
   };
   const api=async(body,method='POST')=>{
     if(isPreview()&&method==='GET'){
-      return {year:2026,original:{lastCargo:941,cargos:[941],name:'Original (simulación)'},
+      return {year:2026,supportedYears:[2026,2027],indexedYears:{},original:{lastCargo:941,cargos:[941],name:'Original (simulación)'},
         depurado:{lastCargo:941,cargos:[941],name:'Depurado (simulación)'},writesEnabled:false,preview:true};
     }
     const {data,error}=await supabase.auth.getSession();
@@ -76,7 +76,7 @@ export function attachScanImport({supabase,isAdmin,appReady,isPreview,onComplete
     const found=new Map();
     for(const item of ready){
       const cargo=Number(item.cargo);
-      if(item.iso.slice(0,4)!=='2026'||!Number.isSafeInteger(cargo)||cargo<942)continue;
+      if(!['2026','2027'].includes(item.iso.slice(0,4))||!Number.isSafeInteger(cargo)||cargo<942)continue;
       const group=found.get(cargo)||{cargo,rows:[],codes:new Set(),
         missing:{original:true,depurado:true},count:0};
       group.rows.push(item.values);group.count++;
@@ -193,7 +193,13 @@ export function attachScanImport({supabase,isAdmin,appReady,isPreview,onComplete
         progressTo(100,'Revisión requerida');
         return notice('Un cargo supera 15.000 filas nuevas. Divide el archivo por cargos.',true);
       }
-      plan=proposed;showPlan(plan);
+      if(proposed.cargos.some(g=>g.dates[0].startsWith('2027'))&&!masters.supportedYears?.includes(2027)){
+        progressTo(100,'Índice 2027 pendiente');
+        return notice('El índice del Kárdex todavía no admite 2027. No se modificó ningún Excel.',true);
+      }
+      plan=proposed;
+      plan.preflight2027=!Object.values(masters.indexedYears||{}).some(y=>Number(y)===2027);
+      showPlan(plan);
       reviewedSource=source.source;
       save.dataset.valid=plan.cargos.length>0&&!isPreview()&&masters.writesEnabled?'1':'';
       save.disabled=plan.cargos.length===0||isPreview()||!masters.writesEnabled;
@@ -221,6 +227,15 @@ export function attachScanImport({supabase,isAdmin,appReady,isPreview,onComplete
     let saved=0,completed=0,partial=false;
     try{
       for(const group of plan.cargos){
+        if(plan.preflight2027&&group.rows[0]&&String(group.rows[0][0]).endsWith('/2027')){
+          for(const target of ['original','depurado']){
+            progressTo(Math.floor(100*completed/plan.cargos.length),'Cargo '+group.cargo+' — comprobando '+target+' sin guardar…');
+            const result=await api({action:'preflight',target,cargo:group.cargo,rows:group.rows});
+            if(result.verified!==true||result.preflight!==true)
+              throw Error('No se pudo comprobar el Excel '+target+' antes de guardar.');
+          }
+          plan.preflight2027=false;
+        }
         const steps=[...(['original','depurado'].filter(target=>group.missing[target])),'finalize'];
         for(let i=0;i<steps.length;i++){
           const action=steps[i]==='finalize'?'finalize':'commit';
